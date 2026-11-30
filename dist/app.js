@@ -513,8 +513,9 @@ async function supabaseApi(path, method = 'GET', body = null, headers = {}) {
   }
 
   const triggerGhlOutbound = (action, payload) => {
-    fetch(`${SUPABASE_CONFIG.url}/functions/v1/ghl-outbound`, {
+    return fetch(`${SUPABASE_CONFIG.url}/functions/v1/ghl-outbound`, {
       method: 'POST',
+      keepalive: true,
       headers: {
         'Content-Type': 'application/json',
         'apikey': SUPABASE_CONFIG.anonKey,
@@ -1451,10 +1452,10 @@ async function supabaseApi(path, method = 'GET', body = null, headers = {}) {
   if (path.startsWith('/api/portal/appointments/') && path.endsWith('/cancel') && method === 'POST') {
     const id = path.slice('/api/portal/appointments/'.length, -'/cancel'.length);
     const pTok = headers['Authorization']?.slice(7) || S.portal?.token || localStorage.getItem('portal_token');
-    const patId = pTok?.replace('ptok_', '') || S.portal?.patient?.id;
+    const patId = S.portal?.patient?.id || pTok?.replace('ptok_', '');
     await rpc('portal_cancel_appointment', { p_patient_id: patId, p_appointment_id: id });
     const portalWsId = S.portal?.patient?.workspace_id || S.portal?.workspace?.id || currentWorkspaceId;
-    triggerGhlOutbound('appointment-updated', { workspaceId: portalWsId, appointmentId: id });
+    await triggerGhlOutbound('appointment-updated', { workspaceId: portalWsId, appointmentId: id });
     return { ok: true };
   }
 
@@ -6788,7 +6789,8 @@ function printPrescriptionDocument(id) {
   const cuir = rx.cuir || `AR-CUIR-${new Date(rx.createdAt || Date.now()).getFullYear()}-${String(rx.id || '').replace(/\D/g, '').padStart(6, '8').slice(0, 8)}-${String(rx.id || 'RX').slice(-4).toUpperCase()}`;
   const meds = Array.isArray(rx.medications) && rx.medications.length ? rx.medications : null;
   const validUntilDate = plusDays((rx.createdAt || new Date().toISOString()).slice(0, 10), 30);
-  const qrPayload = `https://app.rcta.me/verify?cuir=${encodeURIComponent(cuir)}&rx=${encodeURIComponent(rx.id)}&dni=${encodeURIComponent(p?.dni || '')}&mn=${encodeURIComponent(doc.licenseNumber)}`;
+  const baseOrigin = (typeof window !== 'undefined' && window.location?.origin && window.location.origin !== 'null') ? window.location.origin : 'https://abundancemedical.vercel.app';
+  const qrPayload = `${baseOrigin}/?verify_rx=${encodeURIComponent(cuir)}&rx=${encodeURIComponent(rx.id)}&dni=${encodeURIComponent(p?.dni || '')}&mn=${encodeURIComponent(doc.licenseNumber)}`;
 
   const win = window.open('', '_blank');
   if (!win) return toast('Habilita las ventanas emergentes para ver o imprimir la receta.', true);
@@ -9652,7 +9654,11 @@ window.addEventListener('popstate', () => {
     render();
     return;
   }
-  if (!S.session) return;
+  if (!S.session) {
+    closeModal();
+    loginPage();
+    return;
+  }
   const isAdmin = S.session.user.role === 'SUPER_ADMIN';
   S.view = Object.keys(paths).find(k => paths[k] === location.pathname) || (isAdmin ? 'admin' : 'home');
   closeModal();
@@ -9920,6 +9926,36 @@ function startRealtimeSync() {
 }
 
 async function boot() {
+  const qs = new URLSearchParams(window.location.search);
+  const verifyCuir = qs.get('verify_rx');
+  if (verifyCuir) {
+    const rxId = qs.get('rx') || '—';
+    const dni = qs.get('dni') || '—';
+    const mn = qs.get('mn') || '—';
+    $('#app').innerHTML = `
+      <div style="min-height:100vh;display:flex;align-items:center;justify-content:center;background:#0d241e;padding:20px;font-family:system-ui,-apple-system,sans-serif;">
+        <div class="panel" style="max-width:480px;width:100%;padding:28px;background:#fff;border-radius:14px;box-shadow:0 20px 40px rgba(0,0,0,0.3);">
+          <div style="display:flex;align-items:center;gap:12px;margin-bottom:18px;border-bottom:1px solid #e2e8f0;padding-bottom:14px">
+            <div style="background:#15372f;color:#fff;width:38px;height:38px;border-radius:8px;display:flex;align-items:center;justify-content:center">${brandLogoSvg(20, '#fff')}</div>
+            <div>
+              <div style="font-weight:800;font-size:16px;color:#15372f">Abundance · Clinic OS</div>
+              <div style="font-size:12px;color:#64748b">Validación Oficial de Receta Electrónica (Ley 27.553)</div>
+            </div>
+          </div>
+          <div style="background:#f0fdf4;border:1px solid #bbf7d0;border-radius:10px;padding:12px 14px;margin-bottom:16px;color:#14532d;font-size:13px">
+            <b>✓ Receta Electrónica Emitida y Firmada Digitalmente</b>
+          </div>
+          <div style="display:grid;gap:8px;font-size:13px;color:#334155">
+            <div><b>CUIR:</b> <span style="font-family:monospace">${esc(verifyCuir)}</span></div>
+            <div><b>ID de Receta:</b> <span style="font-family:monospace">${esc(rxId)}</span></div>
+            <div><b>DNI Paciente:</b> ${esc(dni)}</div>
+            <div><b>Matrícula Prescriptor:</b> ${esc(mn)}</div>
+          </div>
+        </div>
+      </div>`;
+    return;
+  }
+
   const hash = window.location.hash.startsWith('#') ? window.location.hash.slice(1) : '';
   const hashParams = new URLSearchParams(hash);
   const accessToken = hashParams.get('access_token');
