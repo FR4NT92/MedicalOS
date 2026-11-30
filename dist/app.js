@@ -387,6 +387,18 @@ async function supabaseApi(path, method = 'GET', body = null, headers = {}) {
       }
     }
 
+    await fetch(`${SUPABASE_CONFIG.url}/rest/v1/doctors`, {
+      method: 'POST',
+      headers: authHeaders,
+      body: JSON.stringify({
+        id: 'doc-' + makeId().slice(0, 8),
+        workspace_id: newWs.id,
+        name: body.adminName || `Profesional ${newWs.name}`,
+        specialty: 'Medicina General',
+        created_at: new Date().toISOString()
+      })
+    }).catch(() => {});
+
     await fetch(`${SUPABASE_CONFIG.url}/rest/v1/audit_logs`, {
       method: 'POST',
       headers: authHeaders,
@@ -449,6 +461,9 @@ async function supabaseApi(path, method = 'GET', body = null, headers = {}) {
       }
       if (integId === 'highlevel' && (!configObj.locationId || !configObj.apiKey)) {
         throw Error('Para conectar GoHighLevel debes ingresar Location ID y API Key.');
+      }
+      if (integId === 'highlevel' && String(configObj.locationId).includes('@')) {
+        throw Error('El Location ID de GoHighLevel no es un email (es el ID alfanumérico de la subcuenta, ej: J5dV7pqLFfvJCinLYN3w).');
       }
       if (integId === 'whatsapp' && (!configObj.phoneNumberId || !configObj.token)) {
         throw Error('Para conectar WhatsApp Business API debes ingresar Phone Number ID y Token.');
@@ -8263,8 +8278,8 @@ function configIntegrationDialog(id) {
         <button type="button" class="btn btn-sm btn-secondary" onclick="navigator.clipboard?.writeText('${esc(inboundWebhookUrl)}'); toast('Link de Webhook copiado','success')">Copiar</button>
       </div>
     </div>` +
-      field('Location ID (Subcuenta GHL) *', 'locationId', 'text', cfg.locationId || '', 'required placeholder="Ej. lk872HgasdA98"') +
-      field('API Key / Private Token *', 'apiKey', 'password', cfg.apiKey || '', 'required placeholder="pit-..."') +
+      field('Location ID (Subcuenta GHL) *', 'locationId', 'text', cfg.locationId || '', 'required autocomplete="off" data-lpignore="true" placeholder="Ej. J5dV7pqLFfvJCinLYN3w"') +
+      field('API Key / Private Token *', 'apiKey', 'password', cfg.apiKey || '', 'required autocomplete="new-password" data-lpignore="true" placeholder="pit-..."') +
       field('Calendar ID (Opcional · Turnos GHL)', 'calendarId', 'text', cfg.calendarId || '', 'placeholder="Si se deja vacío usa el calendario principal"') +
       field('Webhook URL Saliente (Workflow GHL)', 'webhookUrl', 'url', cfg.webhookUrl || '', 'placeholder="https://services.leadconnectorhq.com/hooks/..."', true);
   } else if (id === 'whatsapp') {
