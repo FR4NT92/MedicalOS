@@ -2219,10 +2219,12 @@ async function api(path, method = 'GET', body = null, headers = {}) {
       },
       ...(body === null ? {} : { body: JSON.stringify(body) })
     });
-    if (r.ok && (r.headers.get('content-type') || '').includes('application/json')) {
+    const ct = r.headers.get('content-type') || '';
+    const isJson = ct.includes('application/json');
+    if (r.ok && isJson) {
       return await r.json();
     }
-    if (r.status === 404 || r.ok) {
+    if (!isJson || r.status === 404 || r.status === 405 || r.ok) {
       return await supabaseApi(path, method, body, headers);
     }
     const data = await r.json().catch(() => ({}));
@@ -2231,7 +2233,7 @@ async function api(path, method = 'GET', body = null, headers = {}) {
     error.code = data.code;
     throw error;
   } catch (err) {
-    if (err.status && err.status !== 404) throw err;
+    if (err.status && err.status !== 404 && err.status !== 405) throw err;
     return await supabaseApi(path, method, body, headers);
   }
 }
