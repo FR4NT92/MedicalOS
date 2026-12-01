@@ -1593,6 +1593,79 @@ const auditLabels = {
   INVOICE_SHARED: 'Comprobante fiscal compartido'
 };
 
+const CLINIC_PROFILES = {
+  GENERAL: {
+    key: 'GENERAL',
+    label: 'Medicina General (Genérica)',
+    badge: 'blue',
+    defaultSpecialty: 'Medicina General y Preventiva',
+    description: 'Interfaz clínica estándar: Agenda, Pacientes, HCE, Recetas, Cobros y Portal.',
+    features: { home: true, schedule: true, patients: true, records: true, hospitalDay: false, pipeline: true, inventory: false, billing: true, staff: true, analytics: true, integrations: true, settings: true },
+    templates: [
+      { key: 'soap', label: 'Plantilla SOAP', icon: 'file' },
+      { key: 'preventive', label: 'Control Clínico Preventivo', icon: 'activity' },
+      { key: 'interconsult', label: 'Interconsulta / Derivación', icon: 'plus' }
+    ]
+  },
+  AESTHETIC_SURGERY: {
+    key: 'AESTHETIC_SURGERY',
+    label: 'Cirugía Estética & Plástica',
+    badge: 'purple',
+    defaultSpecialty: 'Cirugía Plástica y Reparadora',
+    description: 'Quirófano, Presupuestos quirúrgicos y señas, Stock de prótesis/insumos, Pre/Post-Op y Antes/Después.',
+    features: { home: true, schedule: true, patients: true, records: true, hospitalDay: false, pipeline: true, inventory: true, billing: true, staff: true, analytics: true, integrations: true, settings: true },
+    templates: [
+      { key: 'preop', label: 'Evaluación Pre-Quirúrgica', icon: 'file' },
+      { key: 'surgery', label: 'Protocolo Quirúrgico', icon: 'activity' },
+      { key: 'postop', label: 'Control Post-Operatorio', icon: 'clock' },
+      { key: 'aesthetic', label: 'Toxina / Rellenos & Fotos', icon: 'spark' },
+      { key: 'soap', label: 'Plantilla SOAP', icon: 'file' }
+    ]
+  },
+  NUTRITION: {
+    key: 'NUTRITION',
+    label: 'Nutrición Clínica & Metabolismo',
+    badge: 'green',
+    defaultSpecialty: 'Nutrición Clínica y Metabolismo',
+    description: 'Antropometría, planes alimentarios, mediciones desde el Portal y seguimiento metabólico.',
+    features: { home: true, schedule: true, patients: true, records: true, hospitalDay: false, pipeline: true, inventory: false, billing: true, staff: true, analytics: true, integrations: true, settings: true },
+    templates: [
+      { key: 'anthropometry', label: 'Antropometría / Composición', icon: 'activity' },
+      { key: 'mealplan', label: 'Plan Alimentario & Hábitos', icon: 'file' },
+      { key: 'nutricontrol', label: 'Control Nutricional', icon: 'plus' },
+      { key: 'soap', label: 'Plantilla SOAP', icon: 'file' }
+    ]
+  },
+  INTEGRATIVE: {
+    key: 'INTEGRATIVE',
+    label: 'Medicina Integrativa & Terapias',
+    badge: 'amber',
+    defaultSpecialty: 'Medicina Integrativa',
+    description: 'Suite completa: Terapias Ambulatorias (Sillones/Cámara), Sueroterapia, Inventario y HCE.',
+    features: { home: true, schedule: true, patients: true, records: true, hospitalDay: true, pipeline: true, inventory: true, billing: true, staff: true, analytics: true, integrations: true, settings: true },
+    templates: [
+      { key: 'chamber', label: 'Cámara Hiperbárica', icon: 'activity' },
+      { key: 'iv', label: 'Sueroterapia', icon: 'plus' },
+      { key: 'light', label: 'Fotobiomodulación', icon: 'sun' },
+      { key: 'soap', label: 'Plantilla SOAP', icon: 'file' }
+    ]
+  }
+};
+
+function getClinicProfile(settingsObj = S.data?.settings) {
+  const key = settingsObj?.specialtyProfile || 'INTEGRATIVE';
+  return CLINIC_PROFILES[key] || CLINIC_PROFILES.INTEGRATIVE;
+}
+
+function hasFeature(key) {
+  const settings = S.data?.settings;
+  if (settings?.features && typeof settings.features[key] === 'boolean') {
+    return settings.features[key];
+  }
+  const prof = getClinicProfile(settings);
+  return prof.features[key] !== false;
+}
+
 const drawings = {
   home: '<path d="m3 10 9-7 9 7v10a1 1 0 0 1-1 1h-5v-7H9v7H4a1 1 0 0 1-1-1z"/>',
   calendar: '<rect x="3" y="5" width="18" height="16" rx="3"/><path d="M7 3v4m10-4v4M3 11h18m-13 4h2m4 0h2m-8 3h2"/>',
@@ -1783,23 +1856,31 @@ async function supabaseApi(path, method = 'GET', body = null, headers = {}) {
   }
 
   if (path === '/api/admin') {
-    const [wsRes, integRes, patRes, apptRes] = await Promise.all([
+    const [wsRes, integRes, patRes, apptRes, setRes] = await Promise.all([
       fetch(`${SUPABASE_CONFIG.url}/rest/v1/workspaces?select=*`, { headers: authHeaders }),
       fetch(`${SUPABASE_CONFIG.url}/rest/v1/integrations?select=*&order=id`, { headers: authHeaders }),
       fetch(`${SUPABASE_CONFIG.url}/rest/v1/patients?select=id,workspace_id`, { headers: authHeaders }),
-      fetch(`${SUPABASE_CONFIG.url}/rest/v1/appointments?select=id,workspace_id`, { headers: authHeaders })
+      fetch(`${SUPABASE_CONFIG.url}/rest/v1/appointments?select=id,workspace_id`, { headers: authHeaders }),
+      fetch(`${SUPABASE_CONFIG.url}/rest/v1/settings?select=workspace_id,value`, { headers: authHeaders }).catch(() => null)
     ]);
     const workspaces = (await wsRes.json()) || [];
     const rawIntegrations = (await integRes.json()) || [];
     const integrations = rawIntegrations.filter(i => !i.workspace_id || i.workspace_id === currentWorkspaceId);
     const patients = (await patRes.json()) || [];
     const appointments = (await apptRes.json()) || [];
+    const settingsRows = (await setRes?.json?.().catch(() => [])) || [];
 
-    const wsList = workspaces.map(w => ({
-      ...w,
-      patientCount: patients.filter(p => p.workspace_id === w.id).length,
-      appointmentCount: appointments.filter(a => a.workspace_id === w.id).length
-    }));
+    const wsList = workspaces.map(w => {
+      const wsSet = settingsRows.find(s => s.workspace_id === w.id)?.value || {};
+      const profileKey = wsSet.specialtyProfile || 'INTEGRATIVE';
+      return {
+        ...w,
+        specialtyProfile: profileKey,
+        features: wsSet.features || CLINIC_PROFILES[profileKey]?.features || CLINIC_PROFILES.INTEGRATIVE.features,
+        patientCount: patients.filter(p => p.workspace_id === w.id).length,
+        appointmentCount: appointments.filter(a => a.workspace_id === w.id).length
+      };
+    });
 
     return {
       workspaces: wsList,
@@ -1847,12 +1928,24 @@ async function supabaseApi(path, method = 'GET', body = null, headers = {}) {
       throw Error(err.message || 'Error al crear clínica en Supabase.');
     }
 
+    const profileKey = CLINIC_PROFILES[body.specialtyProfile] ? body.specialtyProfile : 'GENERAL';
+    const profileDef = CLINIC_PROFILES[profileKey];
+
     await fetch(`${SUPABASE_CONFIG.url}/rest/v1/settings`, {
       method: 'POST',
       headers: authHeaders,
       body: JSON.stringify({
         workspace_id: newWs.id,
-        value: { closing: '18:00', opening: '09:00', slotMinutes: 30, pauseBilling: false, pauseWebhooks: false, pauseAssistant: false }
+        value: {
+          closing: '18:00',
+          opening: '09:00',
+          slotMinutes: 30,
+          pauseBilling: false,
+          pauseWebhooks: false,
+          pauseAssistant: false,
+          specialtyProfile: profileKey,
+          features: { ...profileDef.features }
+        }
       })
     }).catch(() => {});
 
@@ -1879,7 +1972,7 @@ async function supabaseApi(path, method = 'GET', body = null, headers = {}) {
         id: 'doc-' + makeId().slice(0, 8),
         workspace_id: newWs.id,
         name: body.adminName || `Profesional ${newWs.name}`,
-        specialty: 'Medicina General',
+        specialty: profileDef.defaultSpecialty || 'Medicina General',
         created_at: new Date().toISOString()
       })
     }).catch(() => {});
@@ -1927,6 +2020,29 @@ async function supabaseApi(path, method = 'GET', body = null, headers = {}) {
       }
       return { success: true };
     }
+  }
+
+  const wsProfileMatch = path.match(/^\/api\/admin\/workspaces\/([^/]+)\/profile$/);
+  if (wsProfileMatch && method === 'POST') {
+    const wsId = wsProfileMatch[1];
+    const profileKey = CLINIC_PROFILES[body.specialtyProfile] ? body.specialtyProfile : 'GENERAL';
+    const curRes = await fetch(`${SUPABASE_CONFIG.url}/rest/v1/settings?workspace_id=eq.${wsId}`, { headers: authHeaders });
+    const curRow = (await curRes.json().catch(() => []))?.[0];
+    const nextVal = {
+      ...(curRow?.value || { closing: '18:00', opening: '09:00', slotMinutes: 30 }),
+      specialtyProfile: profileKey,
+      features: body.features || { ...CLINIC_PROFILES[profileKey].features }
+    };
+    const saveRes = await fetch(`${SUPABASE_CONFIG.url}/rest/v1/settings${curRow ? `?workspace_id=eq.${wsId}` : ''}`, {
+      method: curRow ? 'PATCH' : 'POST',
+      headers: authHeaders,
+      body: JSON.stringify(curRow ? { value: nextVal, updated_at: new Date().toISOString() } : { workspace_id: wsId, value: nextVal })
+    });
+    if (!saveRes.ok) {
+      const err = await saveRes.json().catch(() => ({}));
+      throw Error(err.message || 'No se pudo guardar el perfil de la clínica.');
+    }
+    return { ok: true, specialtyProfile: profileKey, features: nextVal.features };
   }
 
   const fetchWorkspaceIntegration = async (integId) => {
@@ -3916,22 +4032,31 @@ function shell() {
               ${navItem('records', 'file')}
             </div>
 
-            <div class="nav-section">
-              <div class="nav-group">Procedimientos & Hospital</div>
-              ${navItem('hospitalDay', 'activity', (d?.medicalOrders || []).filter(o => o.status === 'PENDING' || o.status === 'IN_PROGRESS').length)}
-              ${navItem('pipeline', 'pipeline', (d?.leads || []).filter(l => l.status === 'NEW').length)}
-            </div>
+            ${(hasFeature('hospitalDay') || hasFeature('pipeline')) ? `
+              <div class="nav-section">
+                <div class="nav-group">${hasFeature('hospitalDay') ? 'Procedimientos & Admisión' : 'Admisión & Consultas'}</div>
+                ${hasFeature('hospitalDay') ? navItem('hospitalDay', 'activity', (d?.medicalOrders || []).filter(o => o.status === 'PENDING' || o.status === 'IN_PROGRESS').length) : ''}
+                ${hasFeature('pipeline') ? navItem('pipeline', 'pipeline', (d?.leads || []).filter(l => l.status === 'NEW').length) : ''}
+              </div>
+            ` : ''}
 
-            <div class="nav-section">
-              <div class="nav-group">Gestión & Operaciones</div>
-              ${navItem('inventory', 'box', (d?.inventory || []).filter(i => i.quantity <= i.minQuantity).length)}
-              ${navItem('billing', 'wallet')}
-              ${navItem('staff', 'usercheck', (d?.staff || []).length || (d?.doctors || []).length)}
-            </div>
+            ${(hasFeature('inventory') || hasFeature('billing')) ? `
+              <div class="nav-section">
+                <div class="nav-group">Gestión & Operaciones</div>
+                ${hasFeature('inventory') ? navItem('inventory', 'box', (d?.inventory || []).filter(i => i.quantity <= i.minQuantity).length) : ''}
+                ${hasFeature('billing') ? navItem('billing', 'wallet') : ''}
+                ${navItem('staff', 'usercheck', (d?.staff || []).length || (d?.doctors || []).length)}
+              </div>
+            ` : `
+              <div class="nav-section">
+                <div class="nav-group">Equipo</div>
+                ${navItem('staff', 'usercheck', (d?.staff || []).length || (d?.doctors || []).length)}
+              </div>
+            `}
 
             <div class="nav-section">
               <div class="nav-group">Sistema & Control</div>
-              ${navItem('analytics', 'chart')}
+              ${hasFeature('analytics') ? navItem('analytics', 'chart') : ''}
               ${navItem('integrations', 'plug')}
               ${navItem('settings', 'settings')}
             </div>
@@ -3944,7 +4069,7 @@ function shell() {
           ${avatar(u.name)}
           <div>
             <b>${esc(u.name)}</b>
-            <small>${isAdmin ? (S.supportMode ? 'Soporte Activo' : 'Super Administrador') : 'Equipo Médico'}</small>
+            <small>${isAdmin ? (S.supportMode ? 'Soporte Activo' : 'Super Administrador') : esc(getClinicProfile().label)}</small>
           </div>
           <button class="icon-btn" data-action="logout" aria-label="Cerrar sesión">${icon('logout', 16)}</button>
         </div>
@@ -6865,18 +6990,23 @@ function adminView() {
       <span class="superadmin-badge">Multi-tenant Activo</span>
     </div>
     <div class="table-wrap"><table>
-      <thead><tr><th>Clínica</th><th>Pacientes</th><th>Turnos</th><th>Zona horaria</th><th>Estado</th><th>Acciones</th></tr></thead>
+      <thead><tr><th>Clínica</th><th>Área / Interfaz</th><th>Pacientes</th><th>Turnos</th><th>Estado</th><th>Acciones</th></tr></thead>
       <tbody>
-        ${a.workspaces.map(w => `<tr>
+        ${a.workspaces.map(w => {
+          const prof = CLINIC_PROFILES[w.specialtyProfile] || CLINIC_PROFILES.INTEGRATIVE;
+          return `<tr>
           <td><strong>${esc(w.name)}</strong><div class="mono muted">ID: ${esc(w.id)}</div></td>
+          <td><span class="badge ${prof.badge || 'green'}">${esc(prof.label)}</span></td>
           <td><b>${w.patientCount}</b> pacientes</td>
           <td><b>${w.appointmentCount}</b> turnos</td>
-          <td>${esc(w.timezone)}</td>
           <td>${w.status === 'PAUSED' ? '<span class="badge amber"><i class="dot"></i> Pausada</span>' : '<span class="badge green"><i class="dot online"></i> Operativa</span>'}</td>
           <td>
-            <div class="flex" style="gap:6px">
+            <div class="flex" style="gap:6px;flex-wrap:wrap">
               <button class="btn small primary" data-action="manage-clinic" data-id="${w.id}" data-name="${esc(w.name)}" title="Ingresar a configurar integraciones y GHL para esta clínica">
-                ${icon('settings', 13)} Gestionar Clínica & GHL
+                ${icon('settings', 13)} Gestionar
+              </button>
+              <button class="btn small" data-action="config-ws-profile" data-id="${w.id}" title="Cambiar área médica e interfaz activa">
+                ${icon('spark', 13)} Área / Módulos
               </button>
               <button class="btn small" data-action="toggle-ws-status" data-id="${w.id}" data-status="${w.status || 'ACTIVE'}" title="${w.status === 'PAUSED' ? 'Reanudar acceso' : 'Pausar clínica temporalmente'}">
                 ${w.status === 'PAUSED' ? icon('check', 13) + ' Reanudar' : icon('clock', 13) + ' Pausar'}
@@ -6886,7 +7016,7 @@ function adminView() {
               </button>
             </div>
           </td>
-        </tr>`).join('')}
+        </tr>`; }).join('')}
       </tbody>
     </table></div>
   </section>`;
@@ -7363,11 +7493,8 @@ function recordForm(amendmentId = null) {
 
   formDialog('record', old ? 'Agregar Enmienda Médica' : 'Evolución Clínica y Registro de Tratamiento', 'Carga de sesión, editor con tablas HRV y descuento automático de inventario.',
     `<div class="omni-template-strip">
-      <span style="font-size:11px;font-weight:700;color:#475569;display:flex;align-items:center;margin-right:4px">Plantillas de Sesión:</span>
-      <button type="button" class="omni-template-btn" data-template="chamber">${icon('activity', 12)} Cámara Hiperbárica</button>
-      <button type="button" class="omni-template-btn" data-template="iv">${icon('plus', 12)} Sueroterapia</button>
-      <button type="button" class="omni-template-btn" data-template="light">${icon('sun', 12)} Fotobiomodulación</button>
-      <button type="button" class="omni-template-btn" data-template="soap">${icon('file', 12)} Plantilla SOAP</button>
+      <span style="font-size:11px;font-weight:700;color:#475569;display:flex;align-items:center;margin-right:4px">Plantillas (${esc(getClinicProfile().label)}):</span>
+      ${getClinicProfile().templates.map(tpl => `<button type="button" class="omni-template-btn" data-template="${tpl.key}">${icon(tpl.icon || 'file', 12)} ${esc(tpl.label)}</button>`).join('')}
     </div>` +
     patientSelect(pid) +
     field('Tratamiento / Diagnóstico / Problema (CIE-10) *', 'problem', 'text', oldContent.problem || '', 'required list="cie10-list" placeholder="Escribí para buscar código CIE-10 o tratamiento..."', true) +
@@ -7402,7 +7529,7 @@ function recordForm(amendmentId = null) {
     </div>
 
     <!-- Sección de Insumos Consumidos con Descuento Inmediato de Stock -->
-    <div class="form-field full omni-supply-picker">
+    <div class="form-field full omni-supply-picker" style="${hasFeature('inventory') ? '' : 'display:none'}">
       <div class="between" style="margin-bottom:8px">
         <div>
           <strong style="font-size:12px;color:#1e4c3a;display:flex;align-items:center;gap:6px">
@@ -7741,6 +7868,57 @@ function recordForm(amendmentId = null) {
               <p><b>A · Evaluación:</b> Diagnóstico presuntivo o de certeza.</p>
               <p><b>P · Plan:</b> Conducta médica, indicaciones terapéuticas y solicitud de estudios.</p>
             `;
+          }
+        } else if (t === 'preventive') {
+          if (problemInput) problemInput.value = 'Z00.0 · Control clínico preventivo';
+          if (specialtyInput) specialtyInput.value = 'Medicina General y Preventiva';
+          if (editor) {
+            editor.innerHTML = `<p><b>Control Clínico Preventivo</b><br>Estado general: Asintomático / Chequeo anual.</p><p><b>Examen físico:</b> TA: ___/___ mmHg · FC: ___ lpm · Peso: ___ kg</p><p><b>Plan:</b> Solicitud de laboratorio de rutina y pautas de prevención.</p>`;
+          }
+        } else if (t === 'interconsult') {
+          if (problemInput) problemInput.value = 'Interconsulta / Derivación';
+          if (editor) {
+            editor.innerHTML = `<p><b>Solicitud de Interconsulta</b><br><b>Especialidad destino:</b> ___</p><p><b>Motivo de derivación y resumen clínico:</b> ___</p>`;
+          }
+        } else if (t === 'preop') {
+          if (problemInput) problemInput.value = 'Evaluación Pre-Quirúrgica';
+          if (specialtyInput) specialtyInput.value = 'Cirugía Plástica y Reparadora';
+          if (editor) {
+            editor.innerHTML = `<p><b>Evaluación Pre-Quirúrgica (Cirugía Estética)</b><br><b>Procedimiento propuesto:</b> ___<br><b>Clasificación ASA:</b> I / II · <b>Riesgo quirúrgico:</b> Apto / Pendiente cardiología</p><p><b>Estudios verificados:</b> Laboratorio prequirúrgico, ECG, Riesgo quirúrgico.<br><b>Consentimiento informado firmado:</b> Sí / En proceso.</p>`;
+          }
+        } else if (t === 'surgery') {
+          if (problemInput) problemInput.value = 'Protocolo Quirúrgico / Procedimiento';
+          if (specialtyInput) specialtyInput.value = 'Cirugía Plástica y Reparadora';
+          if (editor) {
+            editor.innerHTML = `<p><b>Protocolo Quirúrgico</b><br><b>Cirugía realizada:</b> ___ · <b>Anestesia:</b> Local + sedación / General</p><p><b>Descripción técnica:</b> Marcación preoperatoria, asepsia y antisepsia, procedimiento sin complicaciones. Hemostasia cuidadosa y cierre por planos.</p><p><b>Implantes / Lote / Insumos:</b> Registrar en inventario abajo si corresponde.</p>`;
+          }
+        } else if (t === 'postop') {
+          if (problemInput) problemInput.value = 'Z48.8 · Control post-operatorio';
+          if (specialtyInput) specialtyInput.value = 'Cirugía Plástica y Reparadora';
+          if (editor) {
+            editor.innerHTML = `<p><b>Control Post-Operatorio (Día ___ post-op)</b><br><b>Herida quirúrgica:</b> Limpia, seca, sin signos de flogosis ni dehiscencia.<br><b>Edema / Equimosis:</b> Leve / Esperable · <b>Curación / Retiro de puntos:</b> ___</p><p><b>Indicaciones:</b> Faja/compresión, analgesia y próximo control en ___ días.</p>`;
+          }
+        } else if (t === 'aesthetic') {
+          if (problemInput) problemInput.value = 'L98.9 · Aplicación Estética (Toxina / Rellenos)';
+          if (specialtyInput) specialtyInput.value = 'Dermatología y Estética';
+          if (editor) {
+            editor.innerHTML = `<p><b>Procedimiento Médico Estético</b><br><b>Zona tratada:</b> Tercio superior / Surcos / Labios / Cuello<br><b>Producto y Lote:</b> ___ · <b>Unidades / ml:</b> ___</p><p><b>Registro fotográfico Antes / Después:</b> Adjuntar fotos abajo.<br><b>Cuidados post-aplicación entregados:</b> Sí.</p>`;
+          }
+        } else if (t === 'anthropometry') {
+          if (problemInput) problemInput.value = 'Z71.3 · Evaluación Antropométrica (Nutrición)';
+          if (specialtyInput) specialtyInput.value = 'Medicina General y Preventiva';
+          if (editor) {
+            editor.innerHTML = `<p><b>Evaluación Antropométrica y Composición Corporal</b></p><table class="clinical-table"><thead><tr><th>Peso (kg)</th><th>Talla (cm)</th><th>IMC</th><th>% Grasa</th><th>Masa Muscular (kg)</th><th>Cintura (cm)</th></tr></thead><tbody><tr><td contenteditable="true">—</td><td contenteditable="true">—</td><td contenteditable="true">—</td><td contenteditable="true">—</td><td contenteditable="true">—</td><td contenteditable="true">—</td></tr></tbody></table><p><b>Observaciones metabólicas:</b> ___</p>`;
+          }
+        } else if (t === 'mealplan') {
+          if (problemInput) problemInput.value = 'Plan Alimentario Personalizado';
+          if (editor) {
+            editor.innerHTML = `<p><b>Plan Alimentario & Hábitos</b><br><b>Objetivo calórico / macros:</b> ___ kcal · Proteínas: ___ g<br><b>Hidratación y suplementación:</b> ___</p><p><b>Pautas principales:</b> Adjuntar PDF del plan alimentario si corresponde.</p>`;
+          }
+        } else if (t === 'nutricontrol') {
+          if (problemInput) problemInput.value = 'Control Nutricional de Seguimiento';
+          if (editor) {
+            editor.innerHTML = `<p><b>Control Nutricional</b><br><b>Adherencia al plan:</b> Alta / Media / Baja<br><b>Evolución de peso y síntomas digestivos:</b> ___</p><p><b>Ajustes realizados:</b> ___</p>`;
           }
         }
       });
@@ -10380,11 +10558,45 @@ document.addEventListener('click', async e => {
         await navigate('admin');
         break;
       }
-      case 'new-workspace': formDialog('workspace', 'Alta de Nueva Clínica', 'Registra la nueva clínica cliente y asigna sus credenciales de acceso iniciales.',
-        field('Nombre de la clínica *', 'name', 'text', '', 'required minlength="2" maxlength="100" placeholder="Ej. Centro Médico Palermo"', true) +
-        field('Correo del Administrador de la clínica *', 'adminEmail', 'email', '', 'required placeholder="contacto@clinicapalermo.com"') +
-        field('Contraseña inicial / temporal *', 'adminPassword', 'text', '', 'required minlength="8" placeholder="Ej. Palermo2026!"')
-      , 'Dar de alta clínica y usuario'); break;
+      case 'new-workspace': formDialog('workspace', 'Alta de Nueva Clínica', 'Paso 1: Datos de acceso · Paso 2: Área médica para activar su interfaz correspondiente.',
+        field('Nombre de la clínica *', 'name', 'text', '', 'required minlength="2" maxlength="100" placeholder="Ej. Clínica Estética Belgrano"', true) +
+        selectField('Área Médica / Interfaz a activar *', 'specialtyProfile', Object.values(CLINIC_PROFILES).map(p => [p.key, `${p.label} — ${p.description}`]), 'GENERAL', true) +
+        field('Correo del Administrador de la clínica *', 'adminEmail', 'email', '', 'required placeholder="contacto@clinica.com"') +
+        field('Contraseña inicial / temporal *', 'adminPassword', 'text', '', 'required minlength="8" placeholder="Ej. Clinica2026!"')
+      , 'Dar de alta clínica y activar interfaz'); break;
+      case 'config-ws-profile': {
+        const w = (S.admin?.workspaces || []).find(x => x.id === id);
+        if (!w) break;
+        const curKey = w.specialtyProfile || 'INTEGRATIVE';
+        const curFeat = w.features || CLINIC_PROFILES[curKey].features;
+        const modToggle = (k, label) => `<label style="display:flex;align-items:center;gap:8px;font-size:13px;padding:6px 10px;border:1px solid #e2e8e2;border-radius:8px;background:#f8fbf9;cursor:pointer"><input type="checkbox" name="feat_${k}" ${curFeat[k] !== false ? 'checked' : ''}> <span>${label}</span></label>`;
+        formDialog('ws-profile', `Interfaz y Módulos · ${w.name}`, 'Configurá el área médica y qué módulos ve esta clínica.',
+          selectField('Área Médica / Perfil de Interfaz *', 'specialtyProfile', Object.values(CLINIC_PROFILES).map(p => [p.key, `${p.label} — ${p.description}`]), curKey, true) +
+          `<div class="form-field full">
+            <label style="margin-bottom:6px;display:block">Módulos Activos en el Menú de esta Clínica (Opcional personalizar)</label>
+            <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:8px">
+              ${modToggle('hospitalDay', 'Terapias Ambulatorias / Sillones')}
+              ${modToggle('inventory', 'Inventario e Insumos (Stock/Lotes)')}
+              ${modToggle('pipeline', 'Seguimiento CRM / Leads')}
+              ${modToggle('billing', 'Cobros, Presupuestos y ARCA')}
+              ${modToggle('analytics', 'Rendimiento y Métricas')}
+            </div>
+          </div>`,
+          'Guardar Interfaz de Clínica', `data-id="${id}"`
+        );
+        setTimeout(() => {
+          const sel = $('#field-specialtyProfile');
+          sel?.addEventListener('change', () => {
+            const prof = CLINIC_PROFILES[sel.value];
+            if (!prof) return;
+            for (const k of ['hospitalDay', 'inventory', 'pipeline', 'billing', 'analytics']) {
+              const cb = document.querySelector(`input[name="feat_${k}"]`);
+              if (cb) cb.checked = prof.features[k] !== false;
+            }
+          });
+        }, 40);
+        break;
+      }
       case 'toggle-ws-status': {
         el.disabled = true;
         const curStatus = el.dataset.status;
@@ -10859,8 +11071,22 @@ document.addEventListener('submit', async e => {
       }
       case 'workspace':
         await api('/api/admin/workspaces', 'POST', b);
-        message = 'Nueva clínica dada de alta correctamente.';
+        message = 'Nueva clínica dada de alta con su interfaz médica activa.';
         break;
+      case 'ws-profile': {
+        const profKey = CLINIC_PROFILES[b.specialtyProfile] ? b.specialtyProfile : 'GENERAL';
+        const baseFeatures = { ...CLINIC_PROFILES[profKey].features };
+        const formEls = form.elements;
+        for (const k of ['hospitalDay', 'inventory', 'pipeline', 'billing', 'analytics']) {
+          if (formEls[`feat_${k}`]) baseFeatures[k] = formEls[`feat_${k}`].checked;
+        }
+        await api('/api/admin/workspaces/' + form.dataset.id + '/profile', 'POST', {
+          specialtyProfile: profKey,
+          features: baseFeatures
+        });
+        message = `Interfaz actualizada a "${CLINIC_PROFILES[profKey].label}".`;
+        break;
+      }
       case 'config-integration': {
         const id = form.dataset.id;
         await api('/api/admin/integrations/' + id, 'POST', { config: b, status: 'CONNECTED' });
