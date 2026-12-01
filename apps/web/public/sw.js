@@ -1,4 +1,4 @@
-// Abundance Clinic OS - Minimal PWA Service Worker (network-first, no stale API caching)
+// Abundance Clinic OS - Minimal PWA Service Worker (same-origin GET only, never intercepts Supabase/API)
 self.addEventListener('install', () => {
   self.skipWaiting();
 });
@@ -8,7 +8,9 @@ self.addEventListener('activate', (event) => {
 });
 
 self.addEventListener('fetch', (event) => {
-  // Network-first passthrough so real-time clinic & portal data is always fresh
-  if (event.request.method !== 'GET') return;
+  const url = new URL(event.request.url);
+  if (event.request.method !== 'GET' || url.origin !== self.location.origin || url.pathname.startsWith('/api/')) {
+    return;
+  }
   event.respondWith(fetch(event.request));
 });
