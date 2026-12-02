@@ -16,6 +16,7 @@ const paths = {
   pipeline: '/pipeline',
   hospitalDay: '/hospital-day',
   records: '/records',
+  specialty: '/specialty',
   staff: '/staff',
   inventory: '/inventory',
   billing: '/billing',
@@ -33,6 +34,7 @@ const titles = {
   schedule: 'Agenda',
   pipeline: 'Seguimiento',
   hospitalDay: 'Terapias Ambulatorias',
+  specialty: 'Especialidad Clínica',
   records: 'Historia clínica',
   staff: 'Equipo y Personal',
   inventory: 'Inventario e insumos',
@@ -2600,6 +2602,14 @@ function navItem(key, ic, count = '') {
   return `<a href="${paths[key]}" data-nav="${key}" class="nav-item ${S.view === key ? 'active' : ''}" ${S.view === key ? 'aria-current="page"' : ''}>${icon(ic, 17)}<span>${titles[key]}</span>${count !== '' ? `<span class="nav-number">${count}</span>` : ''}</a>`;
 }
 
+function specialtyNavLabel() {
+  const k = getClinicProfile().key;
+  if (k === 'AESTHETIC_SURGERY') return 'Quirófano & Pre-Op';
+  if (k === 'NUTRITION') return 'Antropometría';
+  if (k === 'INTEGRATIVE') return 'Protocolo Integrativo';
+  return 'Triaje & Control';
+}
+
 function shell() {
   const isAdmin = S.session?.user?.role === 'SUPER_ADMIN';
   const u = S.session?.user;
@@ -2624,6 +2634,7 @@ function shell() {
                   ${navItem('schedule', 'calendar', activeDay().length)}
                   ${navItem('patients', 'users')}
                   ${navItem('records', 'file')}
+                  <button class="nav-item ${S.view === 'specialty' ? 'active' : ''}" data-nav="specialty">${icon('activity', 17)}<span>${esc(specialtyNavLabel())}</span></button>
                 </div>
                 <div class="nav-section">
                   <div class="nav-group">Gestión & Conexiones</div>
@@ -2649,6 +2660,7 @@ function shell() {
               ${navItem('schedule', 'calendar', activeDay().length)}
               ${navItem('patients', 'users')}
               ${navItem('records', 'file')}
+              <button class="nav-item ${S.view === 'specialty' ? 'active' : ''}" data-nav="specialty">${icon('activity', 17)}<span>${esc(specialtyNavLabel())}</span></button>
             </div>
 
             ${(hasFeature('hospitalDay') || hasFeature('pipeline')) ? `
@@ -2748,6 +2760,7 @@ function content() {
     pipeline: pipelineView,
     hospitalDay: hospitalDayView,
     records: recordsView,
+    specialty: specialtyView,
     staff: staffView,
     inventory: inventoryView,
     billing: billingView,
@@ -4840,6 +4853,33 @@ function renderSpecialtyClinicalPanel(p) {
         </form>
       </div>
     </section>`;
+}
+
+function specialtyView() {
+  const prof = getClinicProfile();
+  const patients = S.data?.patients || [];
+  const p = (S.selectedPatient && patients.find(x => x.id === S.selectedPatient.id)) || patients[0] || null;
+  if (p && !S.selectedPatient) S.selectedPatient = p;
+
+  const subDesc = prof.key === 'AESTHETIC_SURGERY'
+    ? 'Checklist pre-quirúrgico, trazabilidad de prótesis/lotes y estudio comparativo Antes / Después.'
+    : prof.key === 'NUTRITION'
+      ? 'Antropometría, composición corporal, IMC automático y metas nutricionales.'
+      : prof.key === 'INTEGRATIVE'
+        ? 'Plan terapéutico integrativo, sueroterapia, cámara hiperbárica y suplementación.'
+        : 'Triaje rápido, signos vitales (TA, FC, Temp, SatO2) e IMC automático.';
+
+  return `
+    ${pageHead(specialtyNavLabel(), `${prof.label} · ${subDesc}`,
+      p ? `<div class="flex" style="gap:8px;flex-wrap:wrap">
+        <select id="specialty-patient-select" aria-label="Seleccionar paciente" style="padding:8px 12px;border-radius:10px;border:1px solid #cbd5e1;background:#fff;font-size:13px;min-width:210px">
+          ${patients.map(pt => `<option value="${pt.id}" ${pt.id === p.id ? 'selected' : ''}>${esc(nameOf(pt))} · DNI ${esc(pt.dni || '—')}</option>`).join('')}
+        </select>
+        ${btn('Ver HCE Completa', 'open-patient-hce', 'file', 'small', `data-id="${p.id}"`)}
+      </div>` : ''
+    )}
+    ${p ? renderSpecialtyClinicalPanel(p) : empty('Sin pacientes registrados', 'Registrá un paciente primero para usar las herramientas de esta especialidad.', btn('Nuevo paciente', 'new-patient', 'plus', 'primary'))}
+  `;
 }
 
 function renderComparativeEvolutionPanel(p, allPatientRecords) {
@@ -9720,6 +9760,12 @@ document.addEventListener('click', async e => {
       case 'new-study-order': studyOrderDialog(el.dataset.patientId || S.selectedPatient); break;
       case 'record-tab': S.recordTab = el.dataset.value; contentOnly(); break;
       case 'omni-tab': S.omniTab = el.dataset.value; contentOnly(); break;
+      case 'open-patient-hce': {
+        const pat = (S.data?.patients || []).find(x => x.id === id);
+        if (pat) S.selectedPatient = pat;
+        await navigate('records');
+        break;
+      }
       case 'preop-check-toggle': {
         const pat = (S.data?.patients || []).find(x => x.id === id);
         if (!pat) break;
@@ -10100,9 +10146,20 @@ document.addEventListener('click', async e => {
         if (!w) break;
         const curKey = w.specialtyProfile || 'INTEGRATIVE';
         const curFeat = w.features || CLINIC_PROFILES[curKey].features;
-        const modToggle = (k, label) => `<label style="display:flex;align-items:center;gap:8px;font-size:13px;padding:6px 10px;border:1px solid #e2e8e2;border-radius:8px;background:#f8fbf9;cursor:pointer"><input type="checkbox" name="feat_${k}" ${curFeat[k] !== false ? 'checked' : ''}> <span>${label}</span></label>`;
+        const specialtyDetailsMap = {
+          GENERAL: 'Incluye en menú y HCE: <b>Triaje & Control</b> (Signos Vitales, TA, FC, Temp, SatO2, IMC automático) y plantillas SOAP / Control Preventivo / Interconsulta.',
+          AESTHETIC_SURGERY: 'Incluye en menú y HCE: <b>Quirófano & Pre-Op</b> (Checklist Pre-Quirúrgico, Trazabilidad de Prótesis/Lote, Estudio Comparativo Antes / Después) y plantillas Pre-Op / Protocolo Quirúrgico / Post-Op.',
+          NUTRITION: 'Incluye en menú y HCE: <b>Antropometría</b> (Peso, Talla, IMC, % Grasa, Cintura, Meta calórica) y plantillas de Plan Alimentario y Control Nutricional.',
+          INTEGRATIVE: 'Incluye en menú y HCE: <b>Protocolo Integrativo</b> (Sueroterapia, Cámara Hiperbárica, Fotobiomodulación, Suplementación) y Terapias Ambulatorias.'
+        };
+        const modToggle = (k, label) => `<label class="check-row" style="padding:8px 11px;border:1px solid #e2e8e2;border-radius:10px;background:#f8fbf9;cursor:pointer;font-size:13px"><input type="checkbox" name="feat_${k}" style="width:18px;height:18px;flex-shrink:0;margin:0" ${curFeat[k] !== false ? 'checked' : ''}><span>${label}</span></label>`;
         formDialog('ws-profile', `Interfaz y Módulos · ${w.name}`, 'Configurá el área médica y qué módulos ve esta clínica.',
           selectField('Área Médica / Perfil de Interfaz *', 'specialtyProfile', Object.values(CLINIC_PROFILES).map(p => [p.key, `${p.label} — ${p.description}`]), curKey, true) +
+          `<div class="form-field full">
+            <div id="ws-profile-specialty-box" style="padding:10px 12px;border-radius:10px;background:#eaf5ee;border:1px solid #c5dfd0;color:#15372f;font-size:12.5px;line-height:1.45">
+              ${specialtyDetailsMap[curKey] || specialtyDetailsMap.GENERAL}
+            </div>
+          </div>` +
           `<div class="form-field full">
             <label style="margin-bottom:6px;display:block">Módulos Activos en el Menú de esta Clínica (Opcional personalizar)</label>
             <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:8px">
@@ -10117,8 +10174,10 @@ document.addEventListener('click', async e => {
         );
         setTimeout(() => {
           const sel = $('#field-specialtyProfile');
+          const box = $('#ws-profile-specialty-box');
           sel?.addEventListener('change', () => {
             const prof = CLINIC_PROFILES[sel.value];
+            if (box) box.innerHTML = specialtyDetailsMap[sel.value] || specialtyDetailsMap.GENERAL;
             if (!prof) return;
             for (const k of ['hospitalDay', 'inventory', 'pipeline', 'billing', 'analytics']) {
               const cb = document.querySelector(`input[name="feat_${k}"]`);
@@ -10876,6 +10935,12 @@ document.addEventListener('input', e => {
 
 document.addEventListener('change', async e => {
   const el = e.target, key = el.dataset.change, action = el.dataset.action;
+  if (el.id === 'specialty-patient-select') {
+    const pat = (S.data?.patients || []).find(x => x.id === el.value);
+    if (pat) S.selectedPatient = pat;
+    contentOnly();
+    return;
+  }
   if (action === 'omni-from') {
     S.omniFromDate = el.value;
     contentOnly();
