@@ -2270,6 +2270,55 @@ async function supabaseApi(path, method = 'GET', body = null, headers = {}) {
     return { answer: `IA conectada (${cfg.provider || 'configurada'}). Contexto actual: ${ctxSummary}`, source: 'AI_CONNECTED', externalModel: true };
   }
 
+  if (path === '/api/copilot/transcribe' && method === 'POST') {
+    const aiInteg = await fetchWorkspaceIntegration('ai');
+    if (!aiInteg || aiInteg.status !== 'CONNECTED') {
+      throw Error('Tu navegador bloquea el dictado nativo de Google. Conectá OpenAI o Gemini en Integraciones para usar voz universal.');
+    }
+    const cfg = typeof aiInteg.config === 'string' ? JSON.parse(aiInteg.config || '{}') : (aiInteg.config || {});
+    const audioBase64 = body?.audioBase64 || '';
+    const mimeType = body?.mimeType || 'audio/webm';
+    if (!audioBase64) throw Error('Audio vacío.');
+    if (cfg.provider === 'openai' && cfg.apiKey) {
+      const binStr = atob(audioBase64);
+      const bytes = new Uint8Array(binStr.length);
+      for (let i = 0; i < binStr.length; i++) bytes[i] = binStr.charCodeAt(i);
+      const blob = new Blob([bytes], { type: mimeType });
+      const fd = new FormData();
+      fd.append('file', blob, 'voice.webm');
+      fd.append('model', 'whisper-1');
+      fd.append('language', 'es');
+      const res = await fetch('https://api.openai.com/v1/audio/transcriptions', {
+        method: 'POST',
+        headers: { 'Authorization': `Bearer ${cfg.apiKey}` },
+        body: fd
+      });
+      const data = await res.json().catch(() => ({}));
+      if (data?.text) return { text: data.text.trim() };
+      throw Error(data?.error?.message || 'Error al transcribir con OpenAI Whisper.');
+    }
+    if (cfg.provider === 'gemini' && cfg.apiKey) {
+      const model = cfg.model || 'gemini-2.5-flash';
+      const gRes = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(cfg.apiKey)}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          contents: [{
+            parts: [
+              { text: 'Transcribe exactamente en español lo que dice este audio, sin comentarios adicionales.' },
+              { inlineData: { mimeType, data: audioBase64 } }
+            ]
+          }]
+        })
+      });
+      const gData = await gRes.json().catch(() => ({}));
+      const txt = gData?.candidates?.[0]?.content?.parts?.[0]?.text;
+      if (txt) return { text: txt.trim() };
+      throw Error(gData?.error?.message || 'Error al transcribir con Gemini.');
+    }
+    throw Error('El proveedor de IA configurado no soporta transcripción de audio directa (usá OpenAI o Gemini).');
+  }
+
   if (path === '/api/leads/ai-triage' || /^\/api\/leads\/[^/]+\/ai-triage$/.test(path)) {
     const aiInteg = await fetchWorkspaceIntegration('ai');
     if (!aiInteg || aiInteg.status !== 'CONNECTED') {
@@ -2653,7 +2702,7 @@ function shell() {
   </div>
 
   <!-- Botón Flotante de Asistente IA (Disponible en toda la aplicación) -->
-  <div class="fab-ai-wrap" id="fab-ai-wrap" ${(() => { try { const p = JSON.parse(localStorage.getItem('abundance_fab_pos') || 'null'); return p && Number.isFinite(p.x) && Number.isFinite(p.y) ? `style="left:${Math.max(12, Math.min(window.innerWidth - 190, p.x))}px;top:${Math.max(12, Math.min(window.innerHeight - 64, p.y))}px;right:auto;bottom:auto;"` : ''; } catch { return ''; } })()}>
+  <div class="fab-ai-wrap" id="fab-ai-wrap" ${(() => { try { const p = JSON.parse(localStorage.getItem('abundance_fab_pos') || 'null'); return p && Number.isFinite(p.x) && Number.isFinite(p.y) ? `style="left:${Math.max(12, Math.min(window.innerWidth - 74, p.x))}px;top:${Math.max(12, Math.min(window.innerHeight - 74, p.y))}px;right:auto;bottom:auto;"` : ''; } catch { return ''; } })()}>
     <div class="fab-voice-pill" id="fab-voice-pill" role="status" aria-live="polite">
       <span class="fab-voice-waves"><span></span><span></span><span></span><span></span></span>
       <span id="fab-voice-text">Escuchando comando o consulta…</span>
@@ -8674,56 +8723,48 @@ async function ensureMicReady() {
   }
 }
 
+function showVoicePill(text) {
+  const pill = $('#fab-voice-pill');
+  const pillText = $('#fab-voice-text');
+  const fab = $('#fab-ai-btn');
+  if (!pill) return;
+  if (pillText && text) pillText.textContent = text;
+  pill.classList.add('show');
+  if (!fab) return;
+  const r = fab.getBoundingClientRect();
+  const pw = Math.min(300, window.innerWidth - 24);
+  const ph = pill.offsetHeight || 42;
+  const left = Math.max(12, Math.min(window.innerWidth - pw - 12, r.right - pw));
+  const preferAbove = r.top - ph - 12 >= 12;
+  const top = preferAbove ? (r.top - ph - 12) : Math.min(window.innerHeight - ph - 12, r.bottom + 12);
+  pill.style.left = `${Math.round(left)}px`;
+  pill.style.top = `${Math.round(top)}px`;
+}
+
+function hideVoicePill() {
+  const pill = $('#fab-voice-pill');
+  const pillText = $('#fab-voice-text');
+  pill?.classList.remove('show');
+  if (pillText) pillText.textContent = 'Escuchando comando o consulta…';
+}
+
 async function transcribeRecordedAudio(blob) {
-  const aiInteg = await fetchWorkspaceIntegration('ai').catch(() => null);
-  const cfg = aiInteg && aiInteg.status === 'CONNECTED'
-    ? (typeof aiInteg.config === 'string' ? JSON.parse(aiInteg.config || '{}') : (aiInteg.config || {}))
-    : {};
-  if (cfg.provider === 'openai' && cfg.apiKey) {
-    const fd = new FormData();
-    fd.append('file', blob, 'voice.webm');
-    fd.append('model', 'whisper-1');
-    fd.append('language', 'es');
-    const res = await fetch('https://api.openai.com/v1/audio/transcriptions', {
-      method: 'POST',
-      headers: { 'Authorization': `Bearer ${cfg.apiKey}` },
-      body: fd
-    });
-    const data = await res.json().catch(() => ({}));
-    if (data?.text) return data.text.trim();
+  const buf = await blob.arrayBuffer();
+  const bytes = new Uint8Array(buf);
+  let bin = '';
+  for (let i = 0; i < bytes.length; i += 8192) {
+    bin += String.fromCharCode(...bytes.subarray(i, i + 8192));
   }
-  if (cfg.provider === 'gemini' && cfg.apiKey) {
-    const buf = await blob.arrayBuffer();
-    const bytes = new Uint8Array(buf);
-    let bin = '';
-    for (let i = 0; i < bytes.length; i += 8192) {
-      bin += String.fromCharCode(...bytes.subarray(i, i + 8192));
-    }
-    const base64 = btoa(bin);
-    const model = cfg.model || 'gemini-2.5-flash';
-    const gRes = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(cfg.apiKey)}`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        contents: [{
-          parts: [
-            { text: 'Transcribe exactamente en español lo que dice este audio, sin comentarios adicionales.' },
-            { inlineData: { mimeType: blob.type || 'audio/webm', data: base64 } }
-          ]
-        }]
-      })
-    });
-    const gData = await gRes.json().catch(() => ({}));
-    const txt = gData?.candidates?.[0]?.content?.parts?.[0]?.text;
-    if (txt) return txt.trim();
-  }
-  throw Error('Tu navegador bloquea el dictado nativo de Google. Conectá OpenAI o Gemini en Integraciones para usar voz universal en cualquier navegador.');
+  const audioBase64 = btoa(bin);
+  const r = await api('/api/copilot/transcribe', 'POST', {
+    audioBase64,
+    mimeType: blob.type || 'audio/webm'
+  });
+  return (r?.text || '').trim();
 }
 
 async function startRecordedVoiceFallback(mode = 'fab') {
   const fab = $('#fab-ai-btn');
-  const pill = $('#fab-voice-pill');
-  const pillText = $('#fab-voice-text');
   const micBtn = $('#chat-mic-btn');
   const input = $('#chat-input');
   if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === 'undefined') {
@@ -8750,15 +8791,13 @@ async function startRecordedVoiceFallback(mode = 'fab') {
     _activeMediaRec = null;
     stream.getTracks().forEach(t => t.stop());
     fab?.classList.remove('is-listening', 'is-holding');
-    pill?.classList.remove('show');
-    if (pillText) pillText.textContent = 'Escuchando comando o consulta…';
+    hideVoicePill();
     micBtn?.classList.remove('is-listening');
   };
 
   if (mode === 'fab') {
     fab?.classList.add('is-listening');
-    pill?.classList.add('show');
-    if (pillText) pillText.textContent = 'Grabando audio… soltá o tocá la burbuja para enviar';
+    showVoicePill('Grabando audio… tocá la esfera o soltá Espacio para enviar');
   } else {
     micBtn?.classList.add('is-listening');
   }
@@ -8778,12 +8817,9 @@ async function startRecordedVoiceFallback(mode = 'fab') {
     resetUi();
     if (blob.size < 400) return;
     try {
-      if (mode === 'fab') {
-        pill?.classList.add('show');
-        if (pillText) pillText.textContent = 'Procesando voz…';
-      }
+      if (mode === 'fab') showVoicePill('Procesando voz…');
       const text = await transcribeRecordedAudio(blob);
-      pill?.classList.remove('show');
+      hideVoicePill();
       if (text) {
         if (mode === 'chat') {
           if (input) input.value = '';
@@ -8793,7 +8829,7 @@ async function startRecordedVoiceFallback(mode = 'fab') {
         }
       }
     } catch (err) {
-      pill?.classList.remove('show');
+      hideVoicePill();
       toast(err.message || 'No se pudo transcribir el audio.', true);
     }
   };
@@ -8847,13 +8883,11 @@ async function startFabVoiceListening() {
   const resetUi = () => {
     _activeVoiceRec = null;
     fab?.classList.remove('is-listening', 'is-holding');
-    pill?.classList.remove('show');
-    if (pillText) pillText.textContent = 'Escuchando comando o consulta…';
+    hideVoicePill();
   };
 
   fab?.classList.add('is-listening');
-  pill?.classList.add('show');
-  if (pillText) pillText.textContent = 'Escuchando… decí un comando o pregunta';
+  showVoicePill('Escuchando… decí un comando o pregunta');
 
   rec.onresult = (ev) => {
     let interim = '';
@@ -8863,7 +8897,7 @@ async function startFabVoiceListening() {
       else interim += chunk;
     }
     const display = (finalText + interim).trim();
-    if (display && pillText) pillText.textContent = `“${display}”`;
+    if (display) showVoicePill(`“${display}”`);
   };
   rec.onerror = (ev) => {
     const err = ev?.error;
