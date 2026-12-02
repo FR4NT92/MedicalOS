@@ -2199,19 +2199,42 @@ async function supabaseApi(path, method = 'GET', body = null, headers = {}) {
   }
 
   if (path === '/api/copilot' && method === 'POST') {
+    const rawText = (body?.text || '').trim();
+    const nativeHit = tryNativeClinicAction(rawText);
+    if (nativeHit) return nativeHit;
+
     const aiInteg = await fetchWorkspaceIntegration('ai');
+    const todayAppts = (S.data?.appointments || []).filter(a => a.status !== 'CANCELLED');
     if (!aiInteg || aiInteg.status !== 'CONNECTED') {
-      const cmd = (body?.text || '').toLowerCase();
-      const todayAppts = (S.data?.appointments || []).filter(a => a.status !== 'CANCELLED');
-      let answer = 'El proveedor externo de Inteligencia Artificial no está conectado (configúralo en Integraciones para consultas LLM). Resumen local: ';
-      if (/cobro|pago|caja/.test(cmd)) answer += `Hay ${(S.data?.payments || []).length} cobros registrados.`;
-      else if (/pendiente|confirm/.test(cmd)) answer += `Hay ${todayAppts.filter(a => a.status === 'PENDING').length} turnos pendientes.`;
-      else answer += `Hay ${todayAppts.length} turnos en agenda y ${(S.data?.patients || []).length} pacientes registrados.`;
+      const cmd = rawText.toLowerCase();
+      let answer = '';
+      if (/cobro|pago|caja/.test(cmd)) answer = `Hay ${(S.data?.payments || []).length} cobros registrados.`;
+      else if (/pendiente|confirm/.test(cmd)) answer = `Hay ${todayAppts.filter(a => a.status === 'PENDING').length} turnos pendientes de confirmar.`;
+      else if (/agenda|turno/.test(cmd)) answer = `Hay ${todayAppts.length} turnos activos en agenda y ${(S.data?.patients || []).length} pacientes registrados.`;
+      else answer = `Resumen actual: ${todayAppts.length} turnos activos, ${(S.data?.patients || []).length} pacientes y ${(S.data?.payments || []).length} cobros. Podés pedirme acciones como "agendar turno [paciente] [hora]", "cancelar turno de [paciente]", "ver historia clínica de [paciente]" o "ir a agenda/cobros/pacientes".`;
       return { answer, source: 'LOCAL_RULES', externalModel: false };
     }
     const cfg = typeof aiInteg.config === 'string' ? JSON.parse(aiInteg.config || '{}') : (aiInteg.config || {});
     const customInstr = S.data?.settings?.assistantInstructions ? ` Instrucciones de la clínica: ${S.data.settings.assistantInstructions}.` : '';
-    const ctxSummary = `Clínica: ${S.data?.workspace?.name || 'Clínica'}. Pacientes: ${(S.data?.patients || []).length}. Turnos activos: ${(S.data?.appointments || []).filter(a => a.status !== 'CANCELLED').length}. Insumos: ${(S.data?.inventory || []).length}. Cobros/Movimientos: ${(S.data?.payments || []).length}.${customInstr}`;
+    const patList = (S.data?.patients || []).slice(0, 60).map(p => `${p.id}:${nameOf(p)}`).join(', ');
+    const apptList = todayAppts.slice(0, 40).map(a => `${a.id}:${nameOf(patientBy(a.patientId))}@${fmtTime(a.startAt)}(${a.status})`).join(', ');
+    const sysPrompt = `Eres el Asistente Clínico Operativo nativo de Abundance Clinic OS. Responde en español, claro y breve.
+Fecha actual: ${dateKey()}. Clínica: ${S.data?.workspace?.name || 'Clínica'}.${customInstr}
+Módulos disponibles para navegar: home, schedule (Agenda), patients (Pacientes), records (Historias Clínicas), pipeline (Seguimiento), hospitalDay (Hospital de Día), billing (Cobros), inventory (Inventario), analytics (Rendimiento), integrations (Integraciones), settings (Configuración).
+Pacientes (${(S.data?.patients || []).length}): ${patList || 'ninguno'}.
+Turnos activos (${todayAppts.length}): ${apptList || 'ninguno'}.
+Si el usuario pide ejecutar una acción en la plataforma, al FINAL de tu respuesta agregá una única línea con el formato exacto:
+ACTION_JSON:{"type":"navigate","view":"schedule"}
+Acciones válidas:
+- {"type":"navigate","view":"home|schedule|patients|records|pipeline|hospitalDay|billing|inventory|analytics|integrations|settings"}
+- {"type":"open_patient_record","patientId":"..."}
+- {"type":"create_appointment","patientId":"...","date":"YYYY-MM-DD","time":"HH:MM"}
+- {"type":"cancel_appointment","appointmentId":"..."}
+- {"type":"open_new_appointment","time":"HH:MM","date":"YYYY-MM-DD"}
+- {"type":"open_new_patient"}`;
+
+    let rawAnswer = '';
+    let source = 'AI_CONNECTED';
     if (cfg.provider === 'anthropic' && cfg.apiKey) {
       try {
         const aRes = await fetch('https://api.anthropic.com/v1/messages', {
@@ -2225,32 +2248,34 @@ async function supabaseApi(path, method = 'GET', body = null, headers = {}) {
           body: JSON.stringify({
             model: cfg.model || 'claude-3-5-sonnet-latest',
             max_tokens: 700,
-            system: `Eres el Asistente Clínico Operativo de Abundance Clinic OS. Responde en español, breve y accionable. Contexto en vivo: ${ctxSummary}`,
-            messages: [{ role: 'user', content: body?.text || '' }]
+            system: sysPrompt,
+            messages: [{ role: 'user', content: rawText }]
           })
         });
         const aData = await aRes.json().catch(() => ({}));
-        const txt = aData?.content?.[0]?.text;
-        if (txt) return { answer: txt, source: 'CLAUDE_LIVE', externalModel: true };
-        if (aData?.error?.message) return { answer: `Claude (${cfg.model || 'API'}): ${aData.error.message}`, source: 'CLAUDE_ERROR', externalModel: true };
+        if (aData?.content?.[0]?.text) { rawAnswer = aData.content[0].text; source = 'CLAUDE_LIVE'; }
+        else if (aData?.error?.message) return { answer: `Error de Claude: ${aData.error.message}`, source: 'CLAUDE_ERROR', externalModel: true };
       } catch (err) {
-        return { answer: `No se pudo conectar directo con Claude desde el navegador (${err.message || 'CORS/red'}). Contexto local: ${ctxSummary}`, source: 'CLAUDE_FALLBACK', externalModel: true };
+        return { answer: `Error de red con Claude: ${err.message || 'CORS/red'}`, source: 'CLAUDE_FALLBACK', externalModel: true };
       }
-    }
-    if (cfg.provider === 'gemini' && cfg.apiKey) {
-      const model = cfg.model || 'gemini-2.5-flash';
-      const gRes = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(cfg.apiKey)}`, {
+    } else if (cfg.provider === 'gemini' && cfg.apiKey) {
+      const model = normalizeGeminiModel(cfg.model);
+      const gRes = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(cfg.apiKey)}`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          contents: [{ parts: [{ text: `Eres el Asistente Clínico de Abundance Clinic OS. Contexto en vivo: ${ctxSummary}\nConsulta del usuario: ${body?.text || ''}` }] }]
+          contents: [{ parts: [{ text: `${sysPrompt}\n\nSolicitud del usuario: ${rawText}` }] }]
         })
       });
       const gData = await gRes.json().catch(() => ({}));
-      const txt = gData?.candidates?.[0]?.content?.parts?.[0]?.text;
-      if (txt) return { answer: txt, source: 'GEMINI_LIVE', externalModel: true };
-    }
-    if ((cfg.provider === 'openai' || !cfg.provider) && cfg.apiKey) {
+      if (gData?.candidates?.[0]?.content?.parts?.[0]?.text) {
+        rawAnswer = gData.candidates[0].content.parts[0].text;
+        source = 'GEMINI_LIVE';
+      } else {
+        const errMsg = gData?.error?.message || `HTTP ${gRes.status}`;
+        return { answer: `Gemini (${model}) devolvió un error: ${errMsg}`, source: 'GEMINI_ERROR', externalModel: true };
+      }
+    } else if ((cfg.provider === 'openai' || !cfg.provider) && cfg.apiKey) {
       const oRes = await fetch('https://api.openai.com/v1/chat/completions', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${cfg.apiKey}` },
@@ -2258,16 +2283,25 @@ async function supabaseApi(path, method = 'GET', body = null, headers = {}) {
           model: cfg.model || 'gpt-4o-mini',
           temperature: Number(cfg.temperature ?? 0.3),
           messages: [
-            { role: 'system', content: `Eres el Asistente Clínico de Abundance Clinic OS. Contexto en vivo: ${ctxSummary}` },
-            { role: 'user', content: body?.text || '' }
+            { role: 'system', content: sysPrompt },
+            { role: 'user', content: rawText }
           ]
         })
       });
       const oData = await oRes.json().catch(() => ({}));
-      const txt = oData?.choices?.[0]?.message?.content;
-      if (txt) return { answer: txt, source: 'OPENAI_LIVE', externalModel: true };
+      if (oData?.choices?.[0]?.message?.content) {
+        rawAnswer = oData.choices[0].message.content;
+        source = 'OPENAI_LIVE';
+      } else {
+        return { answer: `OpenAI devolvió un error: ${oData?.error?.message || `HTTP ${oRes.status}`}`, source: 'OPENAI_ERROR', externalModel: true };
+      }
     }
-    return { answer: `IA conectada (${cfg.provider || 'configurada'}). Contexto actual: ${ctxSummary}`, source: 'AI_CONNECTED', externalModel: true };
+
+    if (!rawAnswer) {
+      return { answer: 'No hay una API Key válida configurada en Integraciones → Inteligencia Artificial.', source: 'AI_NO_KEY', externalModel: false };
+    }
+    const parsed = parseActionFromAnswer(rawAnswer);
+    return { answer: parsed.answer, action: parsed.action, source, externalModel: true };
   }
 
   if (path === '/api/copilot/transcribe' && method === 'POST') {
@@ -2298,8 +2332,8 @@ async function supabaseApi(path, method = 'GET', body = null, headers = {}) {
       throw Error(data?.error?.message || 'Error al transcribir con OpenAI Whisper.');
     }
     if (cfg.provider === 'gemini' && cfg.apiKey) {
-      const model = cfg.model || 'gemini-2.5-flash';
-      const gRes = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(cfg.apiKey)}`, {
+      const model = normalizeGeminiModel(cfg.model);
+      const gRes = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(cfg.apiKey)}`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -2314,7 +2348,7 @@ async function supabaseApi(path, method = 'GET', body = null, headers = {}) {
       const gData = await gRes.json().catch(() => ({}));
       const txt = gData?.candidates?.[0]?.content?.parts?.[0]?.text;
       if (txt) return { text: txt.trim() };
-      throw Error(gData?.error?.message || 'Error al transcribir con Gemini.');
+      throw Error(gData?.error?.message || `Error al transcribir con Gemini (${model}).`);
     }
     throw Error('El proveedor de IA configurado no soporta transcripción de audio directa (usá OpenAI o Gemini).');
   }
@@ -8576,9 +8610,17 @@ function configIntegrationDialog(id) {
       field('Ruta de la Clave Privada (.key)', 'privateKeyPath', 'text', cfg.privateKeyPath || '', 'placeholder="/certs/clinica.key"', true) +
       selectField('Ambiente fiscal', 'ambiente', [['homologacion', 'Homologación (Testing oficial ARCA)'], ['produccion', 'Producción Oficial']], cfg.ambiente || 'homologacion');
   } else if (id === 'ai') {
-    fields = selectField('Proveedor de Inteligencia Artificial', 'provider', [['openai', 'OpenAI (GPT-4o, GPT-4o-mini)'], ['anthropic', 'Anthropic (Claude 3.5 Sonnet)'], ['gemini', 'Google Gemini (Gemini 1.5 Pro)'], ['local', 'Servidor Local (Ollama / Llama 3)']], cfg.provider || 'openai', true) +
-      field('API Key del Proveedor *', 'apiKey', 'password', cfg.apiKey || '', 'required placeholder="sk-..."', true) +
-      field('Nombre del Modelo *', 'model', 'text', cfg.model || 'gpt-4o', 'required placeholder="gpt-4o"') +
+    const defaultModelByProvider = {
+      openai: 'gpt-4o-mini',
+      anthropic: 'claude-3-5-sonnet-latest',
+      gemini: 'gemini-2.5-flash',
+      local: 'llama3'
+    };
+    const prov = cfg.provider || 'openai';
+    const defModel = defaultModelByProvider[prov] || 'gpt-4o-mini';
+    fields = selectField('Proveedor de Inteligencia Artificial', 'provider', [['openai', 'OpenAI (GPT-4o, GPT-4o-mini)'], ['anthropic', 'Anthropic (Claude 3.5 Sonnet)'], ['gemini', 'Google Gemini (Gemini 2.5 Flash)'], ['local', 'Servidor Local (Ollama / Llama 3)']], prov, true) +
+      field('API Key del Proveedor *', 'apiKey', 'password', cfg.apiKey || '', 'required placeholder="sk-... / AIza..."', true) +
+      field('Nombre del Modelo *', 'model', 'text', cfg.model || defModel, `required placeholder="${defModel}"`) +
       field('Temperatura (Creatividad / Precisión)', 'temperature', 'number', String(cfg.temperature ?? 0.3), 'min="0" max="1" step="0.1"');
   } else {
     fields = field('Client ID *', 'clientId', 'text', cfg.clientId || '', 'required') +
@@ -8673,32 +8715,201 @@ function chatHtml() {
   }).join('');
 }
 
+function normalizeGeminiModel(raw) {
+  let m = String(raw || '').trim().replace(/^models\//i, '').toLowerCase().replace(/\s+/g, '-');
+  if (!m || !m.startsWith('gemini')) return 'gemini-2.5-flash';
+  return m.replace(/[^a-z0-9._-]/g, '');
+}
+
+function parseActionFromAnswer(rawText) {
+  const txt = String(rawText || '').trim();
+  const match = txt.match(/ACTION_JSON:\s*(\{[^\n]*\})/i);
+  if (!match) return { answer: txt, action: null };
+  let action = null;
+  try { action = JSON.parse(match[1]); } catch {}
+  const clean = txt.replace(match[0], '').trim();
+  return { answer: clean || 'Listo, ejecutando acción.', action };
+}
+
+function findPatientFuzzy(query) {
+  const q = String(query || '').trim().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+  if (!q) return null;
+  const pats = S.data?.patients || [];
+  return pats.find(p => {
+    const full = nameOf(p).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+    return full === q || full.includes(q) || q.split(/\s+/).every(w => w.length > 1 && full.includes(w));
+  }) || null;
+}
+
+function tryNativeClinicAction(rawText) {
+  const t = String(rawText || '').trim();
+  if (!t) return null;
+  const cmd = t.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+
+  // 1. Cancelar turno de paciente X
+  const cancelMatch = cmd.match(/\b(?:cancelar|anular|suspender)\s+(?:el\s+)?(?:turno|cita)(?:\s+de|\s+del|\s+para)?\s+([a-z0-9\s]+)$/i);
+  if (cancelMatch) {
+    const patName = cancelMatch[1].replace(/\b(hoy|manana|por favor)\b/g, '').trim();
+    const pat = findPatientFuzzy(patName);
+    if (pat) {
+      const appt = (S.data?.appointments || []).find(a => a.patientId === pat.id && a.status !== 'CANCELLED');
+      if (appt) {
+        return {
+          answer: `Cancelando el turno de ${nameOf(pat)} (${fmtTime(appt.startAt)} hs).`,
+          action: { type: 'cancel_appointment', appointmentId: appt.id, patientName: nameOf(pat) },
+          source: 'NATIVE_ACTION'
+        };
+      }
+      return { answer: `${nameOf(pat)} no tiene turnos activos para cancelar.`, source: 'NATIVE_ACTION' };
+    }
+    return { answer: `No encontré ningún paciente llamado "${patName}" en la clínica.`, source: 'NATIVE_ACTION' };
+  }
+
+  // 2. Agendar turno paciente X a las HH:MM
+  if (/\b(agendar|crear|programar|reservar|dar)\s+(?:un\s+)?(?:turno|cita)\b|\bagendar\s+a\b/.test(cmd)) {
+    const timeMatch = cmd.match(/(?:a\s+las\s+)?(\d{1,2})(?::(\d{2}))?\s*(?:hs|hrs|horas)?\b/);
+    const time = timeMatch ? `${String(Math.min(23, Number(timeMatch[1]))).padStart(2, '0')}:${timeMatch[2] || '00'}` : '10:00';
+    const isTomorrow = /\bmanana\b/.test(cmd);
+    const d = new Date();
+    if (isTomorrow) d.setDate(d.getDate() + 1);
+    const date = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    const cleanedName = cmd
+      .replace(/\b(agendar|crear|programar|reservar|dar|un|turno|cita|para|a|las|hoy|manana|por|favor)\b/g, ' ')
+      .replace(/(\d{1,2})(?::\d{2})?\s*(?:hs|hrs|horas)?/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim();
+    const pat = cleanedName ? findPatientFuzzy(cleanedName) : null;
+    if (pat && timeMatch) {
+      return {
+        answer: `Agendando turno para ${nameOf(pat)} el ${date} a las ${time} hs.`,
+        action: { type: 'create_appointment', patientId: pat.id, patientName: nameOf(pat), date, time },
+        source: 'NATIVE_ACTION'
+      };
+    }
+    if (cleanedName && !pat) {
+      return {
+        answer: `No encontré a "${cleanedName}" en el padrón de pacientes. Abrí el formulario de nuevo turno para las ${time} hs para que lo selecciones o registres.`,
+        action: { type: 'open_new_appointment', date, time },
+        source: 'NATIVE_ACTION'
+      };
+    }
+    return {
+      answer: `Abriendo nuevo turno para el ${date} a las ${time} hs.`,
+      action: { type: 'open_new_appointment', date, time },
+      source: 'NATIVE_ACTION'
+    };
+  }
+
+  // 3. Buscar / abrir historia clínica de paciente X
+  const hceMatch = cmd.match(/\b(?:historia\s+clinica|hce|ficha|evolucion)(?:\s+de|\s+del|\s+para)?\s+([a-z0-9\s]+)$/i);
+  if (hceMatch) {
+    const pat = findPatientFuzzy(hceMatch[1].trim());
+    if (pat) {
+      return {
+        answer: `Abriendo la Historia Clínica de ${nameOf(pat)}.`,
+        action: { type: 'open_patient_record', patientId: pat.id },
+        source: 'NATIVE_ACTION'
+      };
+    }
+  }
+
+  // 4. Buscar paciente X
+  const patSearchMatch = cmd.match(/\b(?:buscar|ver|abrir)\s+(?:al\s+)?paciente\s+([a-z0-9\s]+)$/i);
+  if (patSearchMatch) {
+    const q = patSearchMatch[1].trim();
+    return {
+      answer: `Buscando paciente "${q}" en el directorio.`,
+      action: { type: 'search_patient', query: q },
+      source: 'NATIVE_ACTION'
+    };
+  }
+
+  // 5. Navegación directa
+  if (/\b(ir a|abrir|ver|mostrar|llevame|anda a|volver)\b/.test(cmd)) {
+    const navMap = [
+      [/\b(agenda|turnos|calendario)\b/, 'schedule', 'Agenda'],
+      [/\b(pacientes|directorio)\b/, 'patients', 'Pacientes'],
+      [/\b(historia|historias|hce|evolucion)\b/, 'records', 'Historias Clínicas'],
+      [/\b(cobros|caja|pagos|facturacion)\b/, 'billing', 'Cobros y Caja'],
+      [/\b(inventario|insumos|stock)\b/, 'inventory', 'Inventario'],
+      [/\b(seguimiento|leads|crm|pipeline)\b/, 'pipeline', 'Seguimiento'],
+      [/\b(hospital|terapia|sillones)\b/, 'hospitalDay', 'Hospital de Día'],
+      [/\b(rendimiento|metricas|analytics|estadisticas)\b/, 'analytics', 'Rendimiento'],
+      [/\b(integraciones|highlevel|ghl)\b/, 'integrations', 'Integraciones'],
+      [/\b(configuracion|ajustes)\b/, 'settings', 'Configuración'],
+      [/\b(inicio|home|vista general|dashboard)\b/, 'home', 'Vista general']
+    ];
+    for (const [re, view, label] of navMap) {
+      if (re.test(cmd)) {
+        return { answer: `Navegando a ${label}.`, action: { type: 'navigate', view }, source: 'NATIVE_ACTION' };
+      }
+    }
+  }
+
+  return null;
+}
+
+async function executeAssistantAction(action) {
+  if (!action || !action.type) return;
+  switch (action.type) {
+    case 'navigate':
+      if (action.view && paths[action.view]) {
+        await navigate(action.view);
+        toast(`Abriendo ${titles[action.view] || action.view}.`);
+      }
+      break;
+    case 'open_patient_record': {
+      const pat = (S.data?.patients || []).find(p => p.id === action.patientId);
+      if (pat) {
+        S.selectedPatient = pat;
+        await navigate('records');
+        toast(`Historia clínica de ${nameOf(pat)}.`);
+      }
+      break;
+    }
+    case 'search_patient':
+      S.patientSearch = action.query || '';
+      await navigate('patients');
+      break;
+    case 'open_new_appointment':
+      appointmentForm({ date: action.date, time: action.time, patientId: action.patientId });
+      break;
+    case 'open_new_patient':
+      patientForm();
+      break;
+    case 'create_appointment': {
+      await api('/api/appointments', 'POST', {
+        patientId: action.patientId,
+        doctorId: action.doctorId || S.data?.doctors?.[0]?.id,
+        date: action.date || dateKey(),
+        time: action.time || '10:00',
+        duration: Number(action.duration) || 30,
+        type: action.typeName || 'CONSULTATION',
+        status: 'PENDING',
+        notes: 'Agendado por Asistente IA'
+      });
+      await refresh();
+      contentOnly();
+      toast(`Turno agendado para ${action.patientName || 'el paciente'} (${action.time || '10:00'} hs).`);
+      break;
+    }
+    case 'cancel_appointment': {
+      await api(`/api/appointments/${action.appointmentId}`, 'PATCH', { status: 'CANCELLED' });
+      await refresh();
+      contentOnly();
+      toast(`Turno cancelado (${action.patientName || 'paciente'}).`);
+      break;
+    }
+  }
+}
+
 async function executeVoiceCommand(rawText) {
   const t = (rawText || '').trim();
   if (!t) return;
-  const cmd = t.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
-  const navMap = [
-    [/\b(nuevo|agendar|crear)\s+(turno|cita)\b/, () => { appointmentForm({}); toast('Abriendo nuevo turno por voz.'); }],
-    [/\b(nuevo|crear|registrar)\s+paciente\b/, () => { patientForm(); toast('Abriendo alta de paciente por voz.'); }],
-    [/\b(agenda|turnos|calendario)\b/, async () => { await navigate('schedule'); toast('Navegando a Agenda.'); }],
-    [/\b(pacientes|directorio)\b/, async () => { await navigate('patients'); toast('Navegando a Pacientes.'); }],
-    [/\b(historia|historias|hce|evolucion)\b/, async () => { await navigate('records'); toast('Navegando a Historias Clínicas.'); }],
-    [/\b(cobros|caja|pagos|facturacion)\b/, async () => { await navigate('billing'); toast('Navegando a Cobros y Caja.'); }],
-    [/\b(inventario|insumos|stock)\b/, async () => { await navigate('inventory'); toast('Navegando a Inventario.'); }],
-    [/\b(seguimiento|leads|crm|pipeline)\b/, async () => { await navigate('pipeline'); toast('Navegando a Seguimiento.'); }],
-    [/\b(rendimiento|metricas|analytics|estadisticas)\b/, async () => { await navigate('analytics'); toast('Navegando a Rendimiento.'); }],
-    [/\b(integraciones|highlevel|ghl)\b/, async () => { await navigate('integrations'); toast('Navegando a Integraciones.'); }],
-    [/\b(configuracion|ajustes)\b/, async () => { await navigate('settings'); toast('Navegando a Configuración.'); }],
-    [/\b(inicio|home|vista general|dashboard)\b/, async () => { await navigate('home'); toast('Volviendo a Vista general.'); }]
-  ];
-  const isActionIntent = /\b(ir a|abrir|ver|mostrar|llevame|anda a|volver|nuevo|agendar|crear|registrar)\b/.test(cmd);
-  if (isActionIntent) {
-    for (const [re, handler] of navMap) {
-      if (re.test(cmd)) {
-        await handler();
-        return;
-      }
-    }
+  const nativeHit = tryNativeClinicAction(t);
+  if (nativeHit?.action) {
+    await executeAssistantAction(nativeHit.action);
+    return;
   }
   assistantDialog();
   await sendChat(t);
@@ -9090,6 +9301,9 @@ async function sendChat(text) {
     const r = await api('/api/copilot', 'POST', { text: clean });
     S.chat = S.chat.filter(m => !m.typing);
     S.chat.push({ role: 'assistant', text: r.answer, time: nowTimeLabel() });
+    if (r.action) {
+      await executeAssistantAction(r.action);
+    }
   } catch (e) {
     S.chat = S.chat.filter(m => !m.typing);
     S.chat.push({ role: 'assistant', text: e.message, time: nowTimeLabel() });
