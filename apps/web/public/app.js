@@ -200,7 +200,7 @@ const drawings = {
   down: '<path d="m6 9 6 6 6-6"/>',
   arrow: '<path d="M5 12h14m-6-6 6 6-6 6"/>',
   up: '<path d="M7 17 17 7M7 7h10v10"/>',
-  spark: '<path d="m12 3 2.3 6.7L21 12l-6.7 2.3L12 21l-2.3-6.7L3 12l6.7-2.3zM20 2v4m-2-2h4"/>',
+  spark: '<circle cx="12" cy="12" r="3" fill="currentColor" stroke="none"/><path d="M8.5 8.5a5 5 0 0 0 0 7"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/><path d="M5.5 5.5a9.5 9.5 0 0 0 0 13"/><path d="M18.5 5.5a9.5 9.5 0 0 1 0 13"/>',
   clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
   check: '<path d="m5 12 4 4L19 6"/>',
   checkcircle: '<circle cx="12" cy="12" r="9"/><path d="m8 12 3 3 5-6"/>',
@@ -2653,16 +2653,16 @@ function shell() {
   </div>
 
   <!-- Botón Flotante de Asistente IA (Disponible en toda la aplicación) -->
-  <div class="fab-ai-wrap" id="fab-ai-wrap">
+  <div class="fab-ai-wrap" id="fab-ai-wrap" ${(() => { try { const p = JSON.parse(localStorage.getItem('abundance_fab_pos') || 'null'); return p && Number.isFinite(p.x) && Number.isFinite(p.y) ? `style="left:${Math.max(12, Math.min(window.innerWidth - 190, p.x))}px;top:${Math.max(12, Math.min(window.innerHeight - 64, p.y))}px;right:auto;bottom:auto;"` : ''; } catch { return ''; } })()}>
     <div class="fab-voice-pill" id="fab-voice-pill" role="status" aria-live="polite">
       <span class="fab-voice-waves"><span></span><span></span><span></span><span></span></span>
       <span id="fab-voice-text">Escuchando comando o consulta…</span>
     </div>
-    <button class="fab-ai" id="fab-ai-btn" data-action="assistant" aria-label="Asistente de Inteligencia Artificial" title="Clic: abrir chat · Mantener: comando o consulta por voz">
-      <span class="fab-spark">${icon('spark', 17)}<span class="fab-live-dot" aria-hidden="true"></span></span>
+    <button class="fab-ai" id="fab-ai-btn" data-action="assistant" aria-label="Asistente de Inteligencia Artificial" title="Clic: abrir chat · Mantener o Espacio: voz · Arrastrar: mover">
+      <span class="fab-orb" aria-hidden="true"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="3" fill="currentColor" stroke="none"/><path d="M8.5 8.5a5 5 0 0 0 0 7"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/><path d="M5.5 5.5a9.5 9.5 0 0 0 0 13"/><path d="M18.5 5.5a9.5 9.5 0 0 1 0 13"/></svg></span>
       <span class="fab-text-col">
         <span>Asistente IA</span>
-        <small>Mantener: voz</small>
+        <small>Mantener o Espacio: voz</small>
       </span>
     </button>
   </div>`;
@@ -5686,6 +5686,18 @@ async function refresh() {
 
 function closeModal() {
   const m = $('#modal');
+  if (!m) return;
+  if (m.open && m.classList.contains('assistant')) {
+    m.classList.add('is-closing');
+    setTimeout(() => {
+      if (m.classList.contains('is-closing')) {
+        if (m.open) m.close();
+        m.innerHTML = '';
+        m.className = '';
+      }
+    }, 190);
+    return;
+  }
   if (m.open) m.close();
   m.innerHTML = '';
   m.className = '';
@@ -8547,9 +8559,13 @@ function configIntegrationDialog(id) {
 }
 
 const MIC_SVG = `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" x2="12" y1="19" y2="22"/></svg>`;
+const AI_ORB_SVG = `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="3" fill="currentColor" stroke="none"/><path d="M8.5 8.5a5 5 0 0 0 0 7"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/><path d="M5.5 5.5a9.5 9.5 0 0 0 0 13"/><path d="M18.5 5.5a9.5 9.5 0 0 1 0 13"/></svg>`;
 let _fabHoldTimer = null;
 let _suppressFabClick = false;
 let _activeVoiceRec = null;
+let _fabDrag = null;
+let _spaceHoldTimer = null;
+let _spaceVoiceActive = false;
 
 function nowTimeLabel() {
   return new Date().toLocaleTimeString('es-AR', { hour: '2-digit', minute: '2-digit' });
@@ -8560,7 +8576,7 @@ function assistantDialog() {
     S.chat = [{
       role: 'assistant',
       time: nowTimeLabel(),
-      text: 'Hola. Soy tu Asistente Clínico de Abundance.\nPuedo resumir tu agenda, revisar cobros, buscar pacientes o navegar por la clínica si me lo pedís por voz o texto. ¿Qué necesitas hoy?'
+      text: 'Hola. Soy tu Asistente Clínico de Abundance.\nPuedo resumir tu agenda, revisar cobros, buscar pacientes o navegar por la clínica por voz o texto. ¿Qué necesitas hoy?'
     }];
   }
   const clinicName = S.data?.workspace?.name || 'Clínica';
@@ -8569,8 +8585,8 @@ function assistantDialog() {
     `Contexto en vivo · ${clinicName}`,
     `<div class="assistant-shell">
       <div class="chat-status-bar">
-        <span class="chat-status-pill"><span class="chat-status-dot"></span> Inteligencia Operativa Activa</span>
-        <span class="muted">Voz o texto · es-AR</span>
+        <span class="chat-status-pill">${AI_ORB_SVG} Inteligencia Operativa</span>
+        <span class="chat-kbd">Mantener Espacio · Voz</span>
       </div>
       <div class="chat-messages" id="chat-messages">${chatHtml()}</div>
       <div class="suggestions">
@@ -8598,12 +8614,12 @@ function chatHtml() {
     const time = m.time ? `<span class="chat-time">${esc(m.time)}</span>` : '';
     if (m.typing) {
       return `<div class="chat-row">
-        <span class="chat-avatar" aria-hidden="true">${icon('spark', 14)}</span>
+        <span class="chat-avatar" aria-hidden="true">${AI_ORB_SVG}</span>
         <div class="chat-bubble"><div class="chat-typing" aria-label="Escribiendo"><span></span><span></span><span></span></div></div>
       </div>`;
     }
     return `<div class="chat-row ${isUser ? 'user' : ''}">
-      ${isUser ? '' : `<span class="chat-avatar" aria-hidden="true">${icon('spark', 14)}</span>`}
+      ${isUser ? '' : `<span class="chat-avatar" aria-hidden="true">${AI_ORB_SVG}</span>`}
       <div class="chat-bubble ${isUser ? 'user' : ''}">${esc(m.text)}${time}</div>
     </div>`;
   }).join('');
@@ -8640,13 +8656,45 @@ async function executeVoiceCommand(rawText) {
   await sendChat(t);
 }
 
-function startFabVoiceListening() {
+async function ensureMicReady() {
+  if (!navigator.mediaDevices?.getUserMedia) return true;
+  try {
+    const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    stream.getTracks().forEach(t => t.stop());
+    return true;
+  } catch (err) {
+    const name = err?.name || '';
+    if (name === 'NotAllowedError' || name === 'PermissionDeniedError') {
+      toast('Permiso de micrófono denegado. Habilitalo desde el candado de la barra de direcciones.', true);
+    } else if (name === 'NotFoundError' || name === 'DevicesNotFoundError') {
+      toast('No se detectó ningún micrófono conectado en este dispositivo.', true);
+    } else {
+      toast(`Error de micrófono (${name || 'acceso bloqueado'}).`, true);
+    }
+    return false;
+  }
+}
+
+function reportSpeechError(err) {
+  if (!err || err === 'no-speech' || err === 'aborted') return;
+  if (err === 'not-allowed' || err === 'service-not-allowed') {
+    toast('El navegador bloqueó el reconocimiento de voz. Revisá el permiso del micrófono.', true);
+  } else if (err === 'audio-capture') {
+    toast('No se pudo capturar audio del micrófono (verificá que no esté en uso por otra app).', true);
+  } else if (err === 'network') {
+    toast('El reconocimiento de voz requiere conexión o usar Chrome/Edge (navegadores como Brave bloquean este servicio).', true);
+  } else {
+    toast(`Error de dictado por voz: ${err}`, true);
+  }
+}
+
+async function startFabVoiceListening() {
   const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
   const fab = $('#fab-ai-btn');
   const pill = $('#fab-voice-pill');
   const pillText = $('#fab-voice-text');
   if (!SR) {
-    toast('Tu navegador no soporta dictado por voz (usá Chrome o Edge).', true);
+    toast('Tu navegador no soporta dictado por voz nativo (usá Chrome o Edge).', true);
     return;
   }
   if (_activeVoiceRec) {
@@ -8654,6 +8702,9 @@ function startFabVoiceListening() {
     _activeVoiceRec = null;
     return;
   }
+  const ok = await ensureMicReady();
+  if (!ok) return;
+
   const rec = new SR();
   _activeVoiceRec = rec;
   rec.lang = 'es-AR';
@@ -8684,10 +8735,12 @@ function startFabVoiceListening() {
   };
   rec.onerror = (ev) => {
     const err = ev?.error;
-    resetUi();
-    if (err && err !== 'no-speech' && err !== 'aborted') {
-      toast('No se pudo usar el micrófono. Verificá los permisos.', true);
+    if (err === 'language-not-supported' && rec.lang === 'es-AR') {
+      rec.lang = 'es';
+      try { rec.start(); return; } catch {}
     }
+    resetUi();
+    reportSpeechError(err);
   };
   rec.onend = async () => {
     const text = finalText.trim();
@@ -8696,17 +8749,18 @@ function startFabVoiceListening() {
   };
   try {
     rec.start();
-  } catch {
+  } catch (err) {
     resetUi();
+    toast(`No se pudo iniciar el micrófono (${err?.message || 'error'}).`, true);
   }
 }
 
-function toggleChatMic() {
+async function toggleChatMic() {
   const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
   const micBtn = $('#chat-mic-btn');
   const input = $('#chat-input');
   if (!SR) {
-    toast('Tu navegador no soporta dictado por voz (usá Chrome o Edge).', true);
+    toast('Tu navegador no soporta dictado por voz nativo (usá Chrome o Edge).', true);
     return;
   }
   if (_activeVoiceRec) {
@@ -8715,6 +8769,9 @@ function toggleChatMic() {
     micBtn?.classList.remove('is-listening');
     return;
   }
+  const ok = await ensureMicReady();
+  if (!ok) return;
+
   const rec = new SR();
   _activeVoiceRec = rec;
   rec.lang = 'es-AR';
@@ -8731,9 +8788,10 @@ function toggleChatMic() {
     }
     if (input) input.value = (finalText + interim).trim();
   };
-  rec.onerror = () => {
+  rec.onerror = (ev) => {
     _activeVoiceRec = null;
     micBtn?.classList.remove('is-listening');
+    reportSpeechError(ev?.error);
   };
   rec.onend = async () => {
     _activeVoiceRec = null;
@@ -8744,28 +8802,104 @@ function toggleChatMic() {
       await sendChat(txt);
     }
   };
-  rec.start();
+  try {
+    rec.start();
+  } catch {
+    _activeVoiceRec = null;
+    micBtn?.classList.remove('is-listening');
+  }
 }
 
 document.addEventListener('pointerdown', (e) => {
   const fab = e.target.closest?.('#fab-ai-btn');
-  if (!fab) return;
+  const wrap = $('#fab-ai-wrap');
+  if (!fab || !wrap) return;
   if (_activeVoiceRec) return;
+  const rect = wrap.getBoundingClientRect();
+  _fabDrag = {
+    startX: e.clientX,
+    startY: e.clientY,
+    origLeft: rect.left,
+    origTop: rect.top,
+    moved: false
+  };
   clearTimeout(_fabHoldTimer);
   fab.classList.add('is-holding');
   _fabHoldTimer = setTimeout(() => {
-    _suppressFabClick = true;
-    fab.classList.remove('is-holding');
-    startFabVoiceListening();
+    if (_fabDrag && !_fabDrag.moved) {
+      _suppressFabClick = true;
+      _fabDrag = null;
+      fab.classList.remove('is-holding');
+      startFabVoiceListening();
+    }
   }, 450);
 });
 
-['pointerup', 'pointercancel', 'pointerleave'].forEach(evtName => {
-  document.addEventListener(evtName, (e) => {
-    if (!e.target.closest?.('#fab-ai-btn')) return;
+document.addEventListener('pointermove', (e) => {
+  if (!_fabDrag) return;
+  const dx = e.clientX - _fabDrag.startX;
+  const dy = e.clientY - _fabDrag.startY;
+  if (!_fabDrag.moved && Math.hypot(dx, dy) > 6) {
+    _fabDrag.moved = true;
+    _suppressFabClick = true;
     clearTimeout(_fabHoldTimer);
     $('#fab-ai-btn')?.classList.remove('is-holding');
+    $('#fab-ai-btn')?.classList.add('is-dragging');
+    $('#fab-ai-wrap')?.classList.add('is-dragging');
+  }
+  if (_fabDrag.moved) {
+    const wrap = $('#fab-ai-wrap');
+    if (!wrap) return;
+    const x = Math.max(12, Math.min(window.innerWidth - wrap.offsetWidth - 12, _fabDrag.origLeft + dx));
+    const y = Math.max(12, Math.min(window.innerHeight - wrap.offsetHeight - 12, _fabDrag.origTop + dy));
+    wrap.style.left = `${x}px`;
+    wrap.style.top = `${y}px`;
+    wrap.style.right = 'auto';
+    wrap.style.bottom = 'auto';
+  }
+});
+
+['pointerup', 'pointercancel'].forEach(evtName => {
+  document.addEventListener(evtName, () => {
+    clearTimeout(_fabHoldTimer);
+    const fab = $('#fab-ai-btn');
+    const wrap = $('#fab-ai-wrap');
+    fab?.classList.remove('is-holding', 'is-dragging');
+    wrap?.classList.remove('is-dragging');
+    if (_fabDrag?.moved && wrap) {
+      const r = wrap.getBoundingClientRect();
+      try { localStorage.setItem('abundance_fab_pos', JSON.stringify({ x: Math.round(r.left), y: Math.round(r.top) })); } catch {}
+    }
+    _fabDrag = null;
   });
+});
+
+document.addEventListener('keydown', (e) => {
+  if (e.code !== 'Space' || !S.session) return;
+  if (e.target?.closest?.('input, textarea, select, [contenteditable="true"], button, a')) return;
+  const modal = $('#modal');
+  if (modal?.open && !modal.classList.contains('assistant')) return;
+  if (_spaceVoiceActive) {
+    e.preventDefault();
+    return;
+  }
+  if (e.repeat) return;
+  clearTimeout(_spaceHoldTimer);
+  _spaceHoldTimer = setTimeout(() => {
+    _spaceVoiceActive = true;
+    startFabVoiceListening();
+  }, 280);
+});
+
+document.addEventListener('keyup', (e) => {
+  if (e.code !== 'Space') return;
+  clearTimeout(_spaceHoldTimer);
+  if (_spaceVoiceActive) {
+    _spaceVoiceActive = false;
+    if (_activeVoiceRec) {
+      try { _activeVoiceRec.stop(); } catch {}
+    }
+  }
 });
 
 async function sendChat(text) {
