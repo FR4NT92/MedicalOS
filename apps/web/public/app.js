@@ -2210,7 +2210,33 @@ async function supabaseApi(path, method = 'GET', body = null, headers = {}) {
       return { answer, source: 'LOCAL_RULES', externalModel: false };
     }
     const cfg = typeof aiInteg.config === 'string' ? JSON.parse(aiInteg.config || '{}') : (aiInteg.config || {});
-    const ctxSummary = `Clínica: ${S.data?.workspace?.name || 'Clínica'}. Pacientes: ${(S.data?.patients || []).length}. Turnos activos: ${(S.data?.appointments || []).filter(a => a.status !== 'CANCELLED').length}. Insumos: ${(S.data?.inventory || []).length}. Cobros/Movimientos: ${(S.data?.payments || []).length}.`;
+    const customInstr = S.data?.settings?.assistantInstructions ? ` Instrucciones de la clínica: ${S.data.settings.assistantInstructions}.` : '';
+    const ctxSummary = `Clínica: ${S.data?.workspace?.name || 'Clínica'}. Pacientes: ${(S.data?.patients || []).length}. Turnos activos: ${(S.data?.appointments || []).filter(a => a.status !== 'CANCELLED').length}. Insumos: ${(S.data?.inventory || []).length}. Cobros/Movimientos: ${(S.data?.payments || []).length}.${customInstr}`;
+    if (cfg.provider === 'anthropic' && cfg.apiKey) {
+      try {
+        const aRes = await fetch('https://api.anthropic.com/v1/messages', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'x-api-key': cfg.apiKey,
+            'anthropic-version': '2023-06-01',
+            'anthropic-dangerous-direct-browser-access': 'true'
+          },
+          body: JSON.stringify({
+            model: cfg.model || 'claude-3-5-sonnet-latest',
+            max_tokens: 700,
+            system: `Eres el Asistente Clínico Operativo de Abundance Clinic OS. Responde en español, breve y accionable. Contexto en vivo: ${ctxSummary}`,
+            messages: [{ role: 'user', content: body?.text || '' }]
+          })
+        });
+        const aData = await aRes.json().catch(() => ({}));
+        const txt = aData?.content?.[0]?.text;
+        if (txt) return { answer: txt, source: 'CLAUDE_LIVE', externalModel: true };
+        if (aData?.error?.message) return { answer: `Claude (${cfg.model || 'API'}): ${aData.error.message}`, source: 'CLAUDE_ERROR', externalModel: true };
+      } catch (err) {
+        return { answer: `No se pudo conectar directo con Claude desde el navegador (${err.message || 'CORS/red'}). Contexto local: ${ctxSummary}`, source: 'CLAUDE_FALLBACK', externalModel: true };
+      }
+    }
     if (cfg.provider === 'gemini' && cfg.apiKey) {
       const model = cfg.model || 'gemini-2.5-flash';
       const gRes = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(cfg.apiKey)}`, {
@@ -2627,10 +2653,19 @@ function shell() {
   </div>
 
   <!-- Botón Flotante de Asistente IA (Disponible en toda la aplicación) -->
-  <button class="fab-ai" data-action="assistant" aria-label="Asistente de Inteligencia Artificial">
-    <span class="fab-spark">${icon('spark', 18)}</span>
-    <span>Asistente IA</span>
-  </button>`;
+  <div class="fab-ai-wrap" id="fab-ai-wrap">
+    <div class="fab-voice-pill" id="fab-voice-pill" role="status" aria-live="polite">
+      <span class="fab-voice-waves"><span></span><span></span><span></span><span></span></span>
+      <span id="fab-voice-text">Escuchando comando o consulta…</span>
+    </div>
+    <button class="fab-ai" id="fab-ai-btn" data-action="assistant" aria-label="Asistente de Inteligencia Artificial" title="Clic: abrir chat · Mantener: comando o consulta por voz">
+      <span class="fab-spark">${icon('spark', 17)}<span class="fab-live-dot" aria-hidden="true"></span></span>
+      <span class="fab-text-col">
+        <span>Asistente IA</span>
+        <small>Mantener: voz</small>
+      </span>
+    </button>
+  </div>`;
 }
 
 function content() {
@@ -8511,43 +8546,250 @@ function configIntegrationDialog(id) {
   );
 }
 
+const MIC_SVG = `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" x2="12" y1="19" y2="22"/></svg>`;
+let _fabHoldTimer = null;
+let _suppressFabClick = false;
+let _activeVoiceRec = null;
+
+function nowTimeLabel() {
+  return new Date().toLocaleTimeString('es-AR', { hour: '2-digit', minute: '2-digit' });
+}
+
 function assistantDialog() {
   if (!S.chat.length) {
-    S.chat = [{ role: 'assistant', text: 'Hola. Soy tu Asistente Clínico Operativo de Abundance. Puedo brindarte el estado de la agenda del día, pacientes agendados, cobros registrados y recordatorios pendientes. ¿En qué te puedo ayudar hoy?' }];
+    S.chat = [{
+      role: 'assistant',
+      time: nowTimeLabel(),
+      text: 'Hola. Soy tu Asistente Clínico de Abundance.\nPuedo resumir tu agenda, revisar cobros, buscar pacientes o navegar por la clínica si me lo pedís por voz o texto. ¿Qué necesitas hoy?'
+    }];
   }
-  showModal('Asistente Clínico de Inteligencia Artificial', 'Consultas operativas, agenda médica y resúmenes.',
-    `<div class="chat-messages" id="chat-messages">${chatHtml()}</div>
-    <div class="suggestions">
-      <button data-action="chat-suggestion" data-text="Resumen de la agenda de hoy">Agenda de hoy</button>
-      <button data-action="chat-suggestion" data-text="Turnos pendientes de confirmar">Turnos pendientes</button>
-      <button data-action="chat-suggestion" data-text="Resumen de cobros del día">Cobros del día</button>
-      <button data-action="chat-suggestion" data-text="Cuántos pacientes hay registrados">Total pacientes</button>
-    </div>
-    <form class="chat-form" data-form="chat">
-      <input name="text" aria-label="Consulta médica u operativa" placeholder="Escribe tu consulta operativa…" required maxlength="1000">
-      <button type="submit" class="btn primary" aria-label="Enviar">${icon('send', 17)}</button>
-    </form>
-    <div class="form-error" role="alert"></div>`,
+  const clinicName = S.data?.workspace?.name || 'Clínica';
+  showModal(
+    'Asistente Clínico IA',
+    `Contexto en vivo · ${clinicName}`,
+    `<div class="assistant-shell">
+      <div class="chat-status-bar">
+        <span class="chat-status-pill"><span class="chat-status-dot"></span> Inteligencia Operativa Activa</span>
+        <span class="muted">Voz o texto · es-AR</span>
+      </div>
+      <div class="chat-messages" id="chat-messages">${chatHtml()}</div>
+      <div class="suggestions">
+        <button type="button" data-action="chat-suggestion" data-text="Resumen de la agenda de hoy">Agenda de hoy</button>
+        <button type="button" data-action="chat-suggestion" data-text="Turnos pendientes de confirmar">Turnos pendientes</button>
+        <button type="button" data-action="chat-suggestion" data-text="Resumen de cobros del día">Cobros del día</button>
+        <button type="button" data-action="chat-suggestion" data-text="Cuántos pacientes hay registrados">Total pacientes</button>
+      </div>
+      <form class="chat-form" data-form="chat">
+        <input name="text" id="chat-input" aria-label="Consulta médica u operativa" placeholder="Escribí una consulta o usá el micrófono…" required maxlength="1000" autocomplete="off">
+        <button type="button" class="chat-mic-btn" id="chat-mic-btn" data-action="chat-mic" aria-label="Dictar por voz" title="Dictar consulta por voz">${MIC_SVG}</button>
+        <button type="submit" class="btn primary" aria-label="Enviar">${icon('send', 16)}</button>
+      </form>
+      <div class="form-error" role="alert"></div>
+    </div>`,
     '', 'assistant'
   );
+  const box = $('#chat-messages');
+  if (box) box.scrollTop = box.scrollHeight;
 }
 
 function chatHtml() {
-  return S.chat.map(m => `<div class="chat-bubble ${m.role === 'user' ? 'user' : ''}">${esc(m.text)}</div>`).join('');
+  return S.chat.map(m => {
+    const isUser = m.role === 'user';
+    const time = m.time ? `<span class="chat-time">${esc(m.time)}</span>` : '';
+    if (m.typing) {
+      return `<div class="chat-row">
+        <span class="chat-avatar" aria-hidden="true">${icon('spark', 14)}</span>
+        <div class="chat-bubble"><div class="chat-typing" aria-label="Escribiendo"><span></span><span></span><span></span></div></div>
+      </div>`;
+    }
+    return `<div class="chat-row ${isUser ? 'user' : ''}">
+      ${isUser ? '' : `<span class="chat-avatar" aria-hidden="true">${icon('spark', 14)}</span>`}
+      <div class="chat-bubble ${isUser ? 'user' : ''}">${esc(m.text)}${time}</div>
+    </div>`;
+  }).join('');
 }
 
-async function sendChat(text) {
-  S.chat.push({ role: 'user', text });
-  $('#chat-messages').innerHTML = chatHtml();
-  try {
-    const r = await api('/api/copilot', 'POST', { text });
-    S.chat.push({ role: 'assistant', text: r.answer });
-  } catch (e) {
-    S.chat.push({ role: 'assistant', text: e.message });
+async function executeVoiceCommand(rawText) {
+  const t = (rawText || '').trim();
+  if (!t) return;
+  const cmd = t.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+  const navMap = [
+    [/\b(nuevo|agendar|crear)\s+(turno|cita)\b/, () => { appointmentForm({}); toast('Abriendo nuevo turno por voz.'); }],
+    [/\b(nuevo|crear|registrar)\s+paciente\b/, () => { patientForm(); toast('Abriendo alta de paciente por voz.'); }],
+    [/\b(agenda|turnos|calendario)\b/, async () => { await navigate('schedule'); toast('Navegando a Agenda.'); }],
+    [/\b(pacientes|directorio)\b/, async () => { await navigate('patients'); toast('Navegando a Pacientes.'); }],
+    [/\b(historia|historias|hce|evolucion)\b/, async () => { await navigate('records'); toast('Navegando a Historias Clínicas.'); }],
+    [/\b(cobros|caja|pagos|facturacion)\b/, async () => { await navigate('billing'); toast('Navegando a Cobros y Caja.'); }],
+    [/\b(inventario|insumos|stock)\b/, async () => { await navigate('inventory'); toast('Navegando a Inventario.'); }],
+    [/\b(seguimiento|leads|crm|pipeline)\b/, async () => { await navigate('pipeline'); toast('Navegando a Seguimiento.'); }],
+    [/\b(rendimiento|metricas|analytics|estadisticas)\b/, async () => { await navigate('analytics'); toast('Navegando a Rendimiento.'); }],
+    [/\b(integraciones|highlevel|ghl)\b/, async () => { await navigate('integrations'); toast('Navegando a Integraciones.'); }],
+    [/\b(configuracion|ajustes)\b/, async () => { await navigate('settings'); toast('Navegando a Configuración.'); }],
+    [/\b(inicio|home|vista general|dashboard)\b/, async () => { await navigate('home'); toast('Volviendo a Vista general.'); }]
+  ];
+  const isActionIntent = /\b(ir a|abrir|ver|mostrar|llevame|anda a|volver|nuevo|agendar|crear|registrar)\b/.test(cmd);
+  if (isActionIntent) {
+    for (const [re, handler] of navMap) {
+      if (re.test(cmd)) {
+        await handler();
+        return;
+      }
+    }
   }
-  if ($('#chat-messages')) {
-    $('#chat-messages').innerHTML = chatHtml();
-    $('#chat-messages').scrollTop = 100000;
+  assistantDialog();
+  await sendChat(t);
+}
+
+function startFabVoiceListening() {
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  const fab = $('#fab-ai-btn');
+  const pill = $('#fab-voice-pill');
+  const pillText = $('#fab-voice-text');
+  if (!SR) {
+    toast('Tu navegador no soporta dictado por voz (usá Chrome o Edge).', true);
+    return;
+  }
+  if (_activeVoiceRec) {
+    try { _activeVoiceRec.stop(); } catch {}
+    _activeVoiceRec = null;
+    return;
+  }
+  const rec = new SR();
+  _activeVoiceRec = rec;
+  rec.lang = 'es-AR';
+  rec.continuous = false;
+  rec.interimResults = true;
+  let finalText = '';
+
+  const resetUi = () => {
+    _activeVoiceRec = null;
+    fab?.classList.remove('is-listening', 'is-holding');
+    pill?.classList.remove('show');
+    if (pillText) pillText.textContent = 'Escuchando comando o consulta…';
+  };
+
+  fab?.classList.add('is-listening');
+  pill?.classList.add('show');
+  if (pillText) pillText.textContent = 'Escuchando… decí un comando o pregunta';
+
+  rec.onresult = (ev) => {
+    let interim = '';
+    for (let i = ev.resultIndex; i < ev.results.length; i++) {
+      const chunk = ev.results[i][0].transcript;
+      if (ev.results[i].isFinal) finalText += chunk + ' ';
+      else interim += chunk;
+    }
+    const display = (finalText + interim).trim();
+    if (display && pillText) pillText.textContent = `“${display}”`;
+  };
+  rec.onerror = (ev) => {
+    const err = ev?.error;
+    resetUi();
+    if (err && err !== 'no-speech' && err !== 'aborted') {
+      toast('No se pudo usar el micrófono. Verificá los permisos.', true);
+    }
+  };
+  rec.onend = async () => {
+    const text = finalText.trim();
+    resetUi();
+    if (text) await executeVoiceCommand(text);
+  };
+  try {
+    rec.start();
+  } catch {
+    resetUi();
+  }
+}
+
+function toggleChatMic() {
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  const micBtn = $('#chat-mic-btn');
+  const input = $('#chat-input');
+  if (!SR) {
+    toast('Tu navegador no soporta dictado por voz (usá Chrome o Edge).', true);
+    return;
+  }
+  if (_activeVoiceRec) {
+    try { _activeVoiceRec.stop(); } catch {}
+    _activeVoiceRec = null;
+    micBtn?.classList.remove('is-listening');
+    return;
+  }
+  const rec = new SR();
+  _activeVoiceRec = rec;
+  rec.lang = 'es-AR';
+  rec.continuous = false;
+  rec.interimResults = true;
+  let finalText = '';
+  micBtn?.classList.add('is-listening');
+  rec.onresult = (ev) => {
+    let interim = '';
+    for (let i = ev.resultIndex; i < ev.results.length; i++) {
+      const chunk = ev.results[i][0].transcript;
+      if (ev.results[i].isFinal) finalText += chunk + ' ';
+      else interim += chunk;
+    }
+    if (input) input.value = (finalText + interim).trim();
+  };
+  rec.onerror = () => {
+    _activeVoiceRec = null;
+    micBtn?.classList.remove('is-listening');
+  };
+  rec.onend = async () => {
+    _activeVoiceRec = null;
+    micBtn?.classList.remove('is-listening');
+    const txt = (finalText || input?.value || '').trim();
+    if (txt) {
+      if (input) input.value = '';
+      await sendChat(txt);
+    }
+  };
+  rec.start();
+}
+
+document.addEventListener('pointerdown', (e) => {
+  const fab = e.target.closest?.('#fab-ai-btn');
+  if (!fab) return;
+  if (_activeVoiceRec) return;
+  clearTimeout(_fabHoldTimer);
+  fab.classList.add('is-holding');
+  _fabHoldTimer = setTimeout(() => {
+    _suppressFabClick = true;
+    fab.classList.remove('is-holding');
+    startFabVoiceListening();
+  }, 450);
+});
+
+['pointerup', 'pointercancel', 'pointerleave'].forEach(evtName => {
+  document.addEventListener(evtName, (e) => {
+    if (!e.target.closest?.('#fab-ai-btn')) return;
+    clearTimeout(_fabHoldTimer);
+    $('#fab-ai-btn')?.classList.remove('is-holding');
+  });
+});
+
+async function sendChat(text) {
+  const clean = (text || '').trim();
+  if (!clean) return;
+  S.chat.push({ role: 'user', text: clean, time: nowTimeLabel() });
+  S.chat.push({ role: 'assistant', typing: true });
+  const box = $('#chat-messages');
+  if (box) {
+    box.innerHTML = chatHtml();
+    box.scrollTop = box.scrollHeight;
+  }
+  try {
+    const r = await api('/api/copilot', 'POST', { text: clean });
+    S.chat = S.chat.filter(m => !m.typing);
+    S.chat.push({ role: 'assistant', text: r.answer, time: nowTimeLabel() });
+  } catch (e) {
+    S.chat = S.chat.filter(m => !m.typing);
+    S.chat.push({ role: 'assistant', text: e.message, time: nowTimeLabel() });
+  }
+  const boxAfter = $('#chat-messages');
+  if (boxAfter) {
+    boxAfter.innerHTML = chatHtml();
+    boxAfter.scrollTop = boxAfter.scrollHeight;
   }
 }
 
@@ -9045,7 +9287,19 @@ document.addEventListener('click', async e => {
         toast('Preferencia actualizada.');
         break;
       }
-      case 'assistant': assistantDialog(); break;
+      case 'assistant': {
+        if (_suppressFabClick) {
+          _suppressFabClick = false;
+          break;
+        }
+        if (_activeVoiceRec) {
+          try { _activeVoiceRec.stop(); } catch {}
+          break;
+        }
+        assistantDialog();
+        break;
+      }
+      case 'chat-mic': toggleChatMic(); break;
       case 'chat-suggestion': {
         el.disabled = true;
         await sendChat(el.dataset.text);
