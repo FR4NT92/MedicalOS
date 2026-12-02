@@ -551,7 +551,7 @@ async function supabaseApi(path, method = 'GET', body = null, headers = {}) {
     const saveRes = await fetch(`${SUPABASE_CONFIG.url}/rest/v1/settings${curRow ? `?workspace_id=eq.${wsId}` : ''}`, {
       method: curRow ? 'PATCH' : 'POST',
       headers: authHeaders,
-      body: JSON.stringify(curRow ? { value: nextVal, updated_at: new Date().toISOString() } : { workspace_id: wsId, value: nextVal })
+      body: JSON.stringify(curRow ? { value: nextVal } : { workspace_id: wsId, value: nextVal })
     });
     if (!saveRes.ok) {
       const err = await saveRes.json().catch(() => ({}));
@@ -1316,13 +1316,18 @@ async function supabaseApi(path, method = 'GET', body = null, headers = {}) {
 
   if (path === '/api/settings' && method === 'PATCH') {
     const curRes = await fetch(`${SUPABASE_CONFIG.url}/rest/v1/settings?workspace_id=eq.${currentWorkspaceId}`, { headers: authHeaders });
-    const curSettings = (await curRes.json())?.[0]?.value || {};
+    const curRow = (await curRes.json().catch(() => []))?.[0];
+    const curSettings = curRow?.value || {};
     const updated = { ...curSettings, ...body };
-    await fetch(`${SUPABASE_CONFIG.url}/rest/v1/settings?workspace_id=eq.${currentWorkspaceId}`, {
-      method: 'PATCH',
+    const res = await fetch(`${SUPABASE_CONFIG.url}/rest/v1/settings${curRow ? `?workspace_id=eq.${currentWorkspaceId}` : ''}`, {
+      method: curRow ? 'PATCH' : 'POST',
       headers: authHeaders,
-      body: JSON.stringify({ value: updated })
+      body: JSON.stringify(curRow ? { value: updated } : { workspace_id: currentWorkspaceId, value: updated })
     });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}));
+      throw Error(err.message || 'No se pudo actualizar la configuración.');
+    }
     return updated;
   }
 
@@ -4686,6 +4691,157 @@ function medicalHistoryCard(p) {
   </details>`;
 }
 
+function renderSpecialtyClinicalPanel(p) {
+  const prof = getClinicProfile();
+  const mh = p.medicalHistory || {};
+
+  if (prof.key === 'AESTHETIC_SURGERY') {
+    const ck = mh.preopChecklist || {};
+    const photos = mh.aestheticPhotos || {};
+    const items = [
+      ['fasting', 'Ayuno pre-quirúrgico (8 hs)'],
+      ['cardio', 'Apto cardiológico / ECG'],
+      ['lab', 'Laboratorio pre-quirúrgico completo'],
+      ['consent', 'Consentimiento informado firmado'],
+      ['marking', 'Marcación fotográfica / diseño'],
+      ['implant', 'Trazabilidad de prótesis / lote']
+    ];
+    const doneCount = items.filter(([k]) => ck[k]).length;
+    return `
+      <section class="panel" style="margin-bottom:14px">
+        <div class="panel-header">
+          <div>
+            <h2>Checklist Pre-Quirúrgico & Quirófano</h2>
+            <p class="panel-sub">${doneCount}/${items.length} ítems verificados para ${esc(nameOf(p))}</p>
+          </div>
+          <span class="badge ${doneCount === items.length ? 'green' : 'amber'}">${doneCount === items.length ? 'Apto Quirófano' : 'Pendiente'}</span>
+        </div>
+        <div class="panel-body">
+          <div class="specialty-check-grid">
+            ${items.map(([k, lbl]) => `
+              <button type="button" class="specialty-check-item ${ck[k] ? 'done' : ''}" data-action="preop-check-toggle" data-id="${p.id}" data-key="${k}">
+                <span class="check-box">${ck[k] ? icon('check', 13) : ''}</span>
+                <span>${esc(lbl)}</span>
+              </button>
+            `).join('')}
+          </div>
+        </div>
+      </section>
+      <section class="panel">
+        <div class="panel-header">
+          <div>
+            <h2>Estudio Comparativo Antes / Después</h2>
+            <p class="panel-sub">Registro visual Pre-Op vs. Post-Op en la historia clínica del paciente.</p>
+          </div>
+        </div>
+        <div class="panel-body">
+          <div class="before-after-grid">
+            <div class="ba-card">
+              <div class="between" style="margin-bottom:8px">
+                <strong>Antes (Pre-Op)</strong>
+                <button type="button" class="btn small" data-action="upload-aesthetic-photo" data-id="${p.id}" data-slot="before">${icon('upload', 12)} Subir Foto</button>
+              </div>
+              ${photos.before?.dataUrl ? `<img src="${photos.before.dataUrl}" alt="Antes Pre-Op" class="ba-img"><div class="tiny muted" style="margin-top:6px">Cargada: ${esc(photos.before.date || '')}</div>` : `<div class="ba-empty">Sin foto Pre-Op cargada</div>`}
+            </div>
+            <div class="ba-card">
+              <div class="between" style="margin-bottom:8px">
+                <strong>Después (Post-Op)</strong>
+                <button type="button" class="btn small primary" data-action="upload-aesthetic-photo" data-id="${p.id}" data-slot="after">${icon('upload', 12)} Subir Foto</button>
+              </div>
+              ${photos.after?.dataUrl ? `<img src="${photos.after.dataUrl}" alt="Después Post-Op" class="ba-img"><div class="tiny muted" style="margin-top:6px">Cargada: ${esc(photos.after.date || '')}</div>` : `<div class="ba-empty">Sin foto Post-Op cargada</div>`}
+            </div>
+          </div>
+        </div>
+      </section>`;
+  }
+
+  if (prof.key === 'NUTRITION') {
+    const a = mh.anthropometry || {};
+    const w = Number(a.weight || 0), h = Number(a.height || 0);
+    const bmi = w > 0 && h > 0 ? (w / Math.pow(h / 100, 2)).toFixed(1) : '—';
+    return `
+      <section class="panel">
+        <div class="panel-header">
+          <div>
+            <h2>Antropometría & Composición Corporal</h2>
+            <p class="panel-sub">Seguimiento nutricional de ${esc(nameOf(p))} · IMC actual: <b>${bmi}</b></p>
+          </div>
+          ${a.updatedAt ? `<span class="badge green">Último control: ${fmtDate(a.updatedAt)}</span>` : ''}
+        </div>
+        <div class="panel-body">
+          <form data-form="specialty-anthropometry" data-id="${p.id}">
+            <div class="form-grid">
+              ${field('Peso actual (kg)', 'weight', 'number', a.weight || '', 'step="0.1" placeholder="68.5"')}
+              ${field('Talla (cm)', 'height', 'number', a.height || '', 'step="0.5" placeholder="168"')}
+              ${field('% Grasa Corporal', 'bodyFat', 'number', a.bodyFat || '', 'step="0.1" placeholder="24.0"')}
+              ${field('Cintura (cm)', 'waist', 'number', a.waist || '', 'step="0.5" placeholder="78"')}
+              ${field('Meta calórica (kcal/día)', 'kcal', 'number', a.kcal || '', 'placeholder="1850"')}
+              ${field('Objetivo / Notas nutricionales', 'goal', 'text', a.goal || '', 'placeholder="Descenso gradual / recomposición"')}
+            </div>
+            <div class="dialog-actions" style="margin-top:12px">
+              <button class="btn primary" type="submit">${icon('check', 15)} Guardar Mediciones</button>
+            </div>
+          </form>
+        </div>
+      </section>`;
+  }
+
+  if (prof.key === 'INTEGRATIVE') {
+    const ip = mh.integrativePlan || {};
+    return `
+      <section class="panel">
+        <div class="panel-header">
+          <div>
+            <h2>Protocolo Integrativo & Suplementación</h2>
+            <p class="panel-sub">Plan terapéutico personalizado de ${esc(nameOf(p))}.</p>
+          </div>
+        </div>
+        <div class="panel-body">
+          <form data-form="specialty-integrative" data-id="${p.id}">
+            <div class="form-grid">
+              ${field('Terapia principal (Cámara / Sueroterapia / Fotobiomodulación)', 'therapy', 'text', ip.therapy || '', 'placeholder="Sueroterapia Vitamina C + Glutatión"', true)}
+              ${field('Suplementación oral / Dosis', 'supplements', 'text', ip.supplements || '', 'placeholder="Magnesio 400mg, Omega 3 2g, Vit D3"', true)}
+              ${field('Frecuencia sugerida', 'frequency', 'text', ip.frequency || '', 'placeholder="1 vez por semana · 8 sesiones"', true)}
+            </div>
+            <div class="dialog-actions" style="margin-top:12px">
+              <button class="btn primary" type="submit">${icon('check', 15)} Guardar Protocolo</button>
+            </div>
+          </form>
+        </div>
+      </section>`;
+  }
+
+  // GENERAL: Triaje & Signos Vitales
+  const v = mh.vitals || {};
+  const w = Number(v.weight || 0), h = Number(v.height || 0);
+  const bmi = w > 0 && h > 0 ? (w / Math.pow(h / 100, 2)).toFixed(1) : '—';
+  return `
+    <section class="panel">
+      <div class="panel-header">
+        <div>
+          <h2>Triaje & Signos Vitales</h2>
+          <p class="panel-sub">Control clínico rápido de ${esc(nameOf(p))} · IMC calculado: <b>${bmi}</b></p>
+        </div>
+        ${v.updatedAt ? `<span class="badge blue">Registrado: ${fmtDate(v.updatedAt)}</span>` : ''}
+      </div>
+      <div class="panel-body">
+        <form data-form="specialty-vitals" data-id="${p.id}">
+          <div class="form-grid">
+            ${field('Tensión Arterial (mmHg)', 'bp', 'text', v.bp || '', 'placeholder="120/80"')}
+            ${field('Frecuencia Cardíaca (lpm)', 'hr', 'number', v.hr || '', 'placeholder="72"')}
+            ${field('Temperatura (°C)', 'temp', 'number', v.temp || '', 'step="0.1" placeholder="36.6"')}
+            ${field('Saturación O2 (%)', 'spo2', 'number', v.spo2 || '', 'placeholder="98"')}
+            ${field('Peso (kg)', 'weight', 'number', v.weight || '', 'step="0.1" placeholder="72.0"')}
+            ${field('Talla (cm)', 'height', 'number', v.height || '', 'step="0.5" placeholder="175"')}
+          </div>
+          <div class="dialog-actions" style="margin-top:12px">
+            <button class="btn primary" type="submit">${icon('check', 15)} Guardar Signos Vitales</button>
+          </div>
+        </form>
+      </div>
+    </section>`;
+}
+
 function renderComparativeEvolutionPanel(p, allPatientRecords) {
   const patientPortalRecords = allPatientRecords.filter(r =>
     r.uploadedVia === 'PORTAL_PACIENTES' ||
@@ -4950,6 +5106,7 @@ function recordsView() {
       <!-- Barra Única de Secciones Clínicas (Sin duplicaciones) -->
       <nav class="omni-top-tabs">
         <button class="omni-tab-btn ${omniTab === 'evoluciones' ? 'active' : ''}" data-action="omni-tab" data-value="evoluciones">Evoluciones (${allPatientRecords.filter(isEvolutionRecord).length})</button>
+        <button class="omni-tab-btn ${omniTab === 'especialidad' ? 'active' : ''}" data-action="omni-tab" data-value="especialidad">${getClinicProfile().key === 'AESTHETIC_SURGERY' ? 'Estética & Quirófano' : getClinicProfile().key === 'NUTRITION' ? 'Antropometría & Plan' : getClinicProfile().key === 'INTEGRATIVE' ? 'Protocolo Integrativo' : 'Triaje & Signos Vitales'}</button>
         <button class="omni-tab-btn ${omniTab === 'comparativa' ? 'active' : ''}" data-action="omni-tab" data-value="comparativa">Comparativa Paciente vs. Médico ${portalUploadsCount ? `(${portalUploadsCount})` : ''}</button>
         <button class="omni-tab-btn ${omniTab === 'estudios' ? 'active' : ''}" data-action="omni-tab" data-value="estudios">Estudios e Imágenes</button>
         <button class="omni-tab-btn ${omniTab === 'laboratorio' ? 'active' : ''}" data-action="omni-tab" data-value="laboratorio">Laboratorio</button>
@@ -5028,7 +5185,7 @@ function recordsView() {
 
           <!-- Main Feed / Records List -->
           <main class="omni-feed">
-            ${omniTab === 'comparativa' ? renderComparativeEvolutionPanel(p, allPatientRecords) + (allPatientRecords.length ? allPatientRecords.map(recordCard).join('') : '') : omniTab === 'prescripciones' ? `
+            ${omniTab === 'especialidad' ? renderSpecialtyClinicalPanel(p) : omniTab === 'comparativa' ? renderComparativeEvolutionPanel(p, allPatientRecords) + (allPatientRecords.length ? allPatientRecords.map(recordCard).join('') : '') : omniTab === 'prescripciones' ? `
               <section class="panel">
                 <div class="panel-header"><h2>Recetas y Prescripciones Médicas Electrónicas</h2>${btn('Nueva receta legal', 'new-prescription', 'plus', 'small primary')}</div>
                 <div class="panel-body">
@@ -9563,6 +9720,57 @@ document.addEventListener('click', async e => {
       case 'new-study-order': studyOrderDialog(el.dataset.patientId || S.selectedPatient); break;
       case 'record-tab': S.recordTab = el.dataset.value; contentOnly(); break;
       case 'omni-tab': S.omniTab = el.dataset.value; contentOnly(); break;
+      case 'preop-check-toggle': {
+        const pat = (S.data?.patients || []).find(x => x.id === id);
+        if (!pat) break;
+        const itemKey = el.dataset.key;
+        const mh = pat.medicalHistory || {};
+        const curList = mh.preopChecklist || {};
+        const nextList = { ...curList, [itemKey]: !curList[itemKey] };
+        await api(`/api/patients/${pat.id}/medical-history`, 'PATCH', { ...mh, preopChecklist: nextList });
+        await refresh();
+        S.selectedPatient = (S.data?.patients || []).find(x => x.id === pat.id) || pat;
+        contentOnly();
+        toast('Checklist pre-quirúrgico actualizado.');
+        break;
+      }
+      case 'upload-aesthetic-photo': {
+        const pat = (S.data?.patients || []).find(x => x.id === id);
+        if (!pat) break;
+        const slot = el.dataset.slot || 'before';
+        const picker = document.createElement('input');
+        picker.type = 'file';
+        picker.accept = 'image/*';
+        picker.onchange = async () => {
+          const file = picker.files?.[0];
+          if (!file) return;
+          try {
+            const img = new Image();
+            const url = URL.createObjectURL(file);
+            await new Promise((res, rej) => { img.onload = res; img.onerror = rej; img.src = url; });
+            const maxDim = 720;
+            const scale = Math.min(1, maxDim / Math.max(img.width, img.height));
+            const c = document.createElement('canvas');
+            c.width = Math.round(img.width * scale);
+            c.height = Math.round(img.height * scale);
+            c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+            URL.revokeObjectURL(url);
+            const dataUrl = c.toDataURL('image/jpeg', 0.78);
+            const mh = pat.medicalHistory || {};
+            const photos = mh.aestheticPhotos || {};
+            const nextPhotos = { ...photos, [slot]: { dataUrl, date: dateKey(), label: slot === 'before' ? 'Antes (Pre-Op)' : 'Después (Post-Op)' } };
+            await api(`/api/patients/${pat.id}/medical-history`, 'PATCH', { ...mh, aestheticPhotos: nextPhotos });
+            await refresh();
+            S.selectedPatient = (S.data?.patients || []).find(x => x.id === pat.id) || pat;
+            contentOnly();
+            toast(`Foto ${slot === 'before' ? 'Pre-Op' : 'Post-Op'} guardada.`);
+          } catch {
+            toast('No se pudo procesar la imagen.', true);
+          }
+        };
+        picker.click();
+        break;
+      }
       case 'hcd-filter-chip':
       case 'omni-filter-chip': {
         const filterType = el.dataset.filter;
@@ -9836,7 +10044,8 @@ document.addEventListener('click', async e => {
       case 'setting-toggle': {
         el.disabled = true;
         const key = el.dataset.key;
-        await api('/api/settings', 'PATCH', { [key]: !S.data.settings[key] });
+        const curVal = Boolean(S.data?.settings?.[key]);
+        await api('/api/settings', 'PATCH', { [key]: !curVal });
         await refresh();
         contentOnly();
         toast('Preferencia actualizada.');
@@ -10085,9 +10294,36 @@ document.addEventListener('submit', async e => {
         message = 'Ficha del paciente actualizada.';
         break;
       case 'medical-history':
-        await api('/api/patients/' + form.dataset.id + '/medical-history', 'PATCH', b);
+        await api('/api/patients/' + form.dataset.id + '/medical-history', 'PATCH', { ...(patientBy(form.dataset.id)?.medicalHistory || {}), ...b });
         message = 'Antecedentes médicos y factores de riesgo actualizados.';
         break;
+      case 'specialty-vitals': {
+        const mh = patientBy(form.dataset.id)?.medicalHistory || {};
+        await api('/api/patients/' + form.dataset.id + '/medical-history', 'PATCH', { ...mh, vitals: { ...b, updatedAt: new Date().toISOString() } });
+        await refresh();
+        S.selectedPatient = patientBy(form.dataset.id) || S.selectedPatient;
+        contentOnly();
+        toast('Signos vitales guardados.');
+        return;
+      }
+      case 'specialty-anthropometry': {
+        const mh = patientBy(form.dataset.id)?.medicalHistory || {};
+        await api('/api/patients/' + form.dataset.id + '/medical-history', 'PATCH', { ...mh, anthropometry: { ...b, updatedAt: new Date().toISOString() } });
+        await refresh();
+        S.selectedPatient = patientBy(form.dataset.id) || S.selectedPatient;
+        contentOnly();
+        toast('Mediciones antropométricas guardadas.');
+        return;
+      }
+      case 'specialty-integrative': {
+        const mh = patientBy(form.dataset.id)?.medicalHistory || {};
+        await api('/api/patients/' + form.dataset.id + '/medical-history', 'PATCH', { ...mh, integrativePlan: { ...b, updatedAt: new Date().toISOString() } });
+        await refresh();
+        S.selectedPatient = patientBy(form.dataset.id) || S.selectedPatient;
+        contentOnly();
+        toast('Protocolo integrativo guardado.');
+        return;
+      }
       case 'consent':
         await api('/api/consents', 'POST', { ...b, patientId: form.dataset.patientId });
         S.recordTab = 'consents';

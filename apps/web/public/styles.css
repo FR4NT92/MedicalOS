@@ -1730,6 +1730,181 @@ dialog.assistant .dialog-body {
   }
 }
 
+/* ==========================================
+   SPECIALTY CLINICAL MODULES & MOBILE PWA POLISH
+   ========================================== */
+.specialty-check-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 10px;
+}
+
+.specialty-check-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 11px 13px;
+  border-radius: 12px;
+  border: 1px solid #d5e3d8;
+  background: #f8fbf9;
+  color: #15372f;
+  font-size: 13px;
+  font-weight: 500;
+  text-align: left;
+  cursor: pointer;
+  transition: all 0.18s ease;
+}
+
+.specialty-check-item:hover {
+  border-color: #2b6b4f;
+  background: #eff7f2;
+}
+
+.specialty-check-item.done {
+  background: #eaf5ee;
+  border-color: #1b4c37;
+  font-weight: 600;
+}
+
+.specialty-check-item .check-box {
+  width: 20px;
+  height: 20px;
+  border-radius: 6px;
+  border: 1.5px solid #94b49f;
+  background: #ffffff;
+  color: #ffffff;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.specialty-check-item.done .check-box {
+  background: #1b4c37;
+  border-color: #1b4c37;
+}
+
+.before-after-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 14px;
+}
+
+.ba-card {
+  border: 1px solid #d5e3d8;
+  border-radius: 14px;
+  padding: 12px;
+  background: #fbfdfb;
+}
+
+.ba-img {
+  width: 100%;
+  max-height: 280px;
+  object-fit: cover;
+  border-radius: 10px;
+  display: block;
+}
+
+.ba-empty {
+  height: 180px;
+  border-radius: 10px;
+  border: 1.5px dashed #c8dbd0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #64748b;
+  font-size: 12.5px;
+  background: #f4f8f5;
+}
+
+.check-row {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start !important;
+  gap: 12px;
+  text-align: left;
+}
+
+.check-row input[type="checkbox"] {
+  flex-shrink: 0;
+  width: 20px;
+  height: 20px;
+  margin: 0;
+}
+
+@media (max-width: 768px) {
+  body {
+    padding-bottom: env(safe-area-inset-bottom);
+  }
+  .topbar {
+    padding-top: max(10px, env(safe-area-inset-top));
+    padding-left: 12px;
+    padding-right: 12px;
+  }
+  .content {
+    padding: 14px 12px 92px !important;
+  }
+  .page-head {
+    flex-direction: column;
+    align-items: flex-start !important;
+    gap: 10px;
+  }
+  .page-head h1 {
+    font-size: 22px !important;
+    line-height: 1.2;
+  }
+  .kpis {
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+    gap: 10px !important;
+  }
+  .kpi {
+    padding: 13px !important;
+    min-width: 0;
+  }
+  .kpi .value {
+    font-size: 24px !important;
+  }
+  .kpi-top {
+    gap: 6px;
+  }
+  .kpi-label {
+    font-size: 12px !important;
+    line-height: 1.25;
+  }
+  .table-wrap {
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+  }
+  .form-grid {
+    grid-template-columns: 1fr !important;
+  }
+  dialog:not(.assistant)[open] {
+    width: calc(100vw - 20px) !important;
+    max-width: none !important;
+    max-height: 88dvh !important;
+    margin: auto !important;
+    display: flex;
+    flex-direction: column;
+    border-radius: 18px !important;
+  }
+  dialog:not(.assistant) .dialog-header {
+    flex-shrink: 0;
+    padding: 14px 16px !important;
+  }
+  dialog:not(.assistant) .dialog-header h2 {
+    font-size: 16px !important;
+    line-height: 1.25;
+  }
+  dialog:not(.assistant) .dialog-body {
+    overflow-y: auto;
+    -webkit-overflow-scrolling: touch;
+    padding: 14px 16px !important;
+  }
+  .btn {
+    min-height: 38px;
+  }
+}
+
 
 
 
