@@ -2259,21 +2259,14 @@ Acciones válidas:
         return { answer: `Error de red con Claude: ${err.message || 'CORS/red'}`, source: 'CLAUDE_FALLBACK', externalModel: true };
       }
     } else if (cfg.provider === 'gemini' && cfg.apiKey) {
-      const model = normalizeGeminiModel(cfg.model);
-      const gRes = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(cfg.apiKey)}`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          contents: [{ parts: [{ text: `${sysPrompt}\n\nSolicitud del usuario: ${rawText}` }] }]
-        })
-      });
-      const gData = await gRes.json().catch(() => ({}));
-      if (gData?.candidates?.[0]?.content?.parts?.[0]?.text) {
-        rawAnswer = gData.candidates[0].content.parts[0].text;
+      const gRes = await callGeminiWithFallback(cfg.apiKey, {
+        contents: [{ parts: [{ text: `${sysPrompt}\n\nSolicitud del usuario: ${rawText}` }] }]
+      }, cfg.model);
+      if (gRes.text) {
+        rawAnswer = gRes.text;
         source = 'GEMINI_LIVE';
       } else {
-        const errMsg = gData?.error?.message || `HTTP ${gRes.status}`;
-        return { answer: `Gemini (${model}) devolvió un error: ${errMsg}`, source: 'GEMINI_ERROR', externalModel: true };
+        return { answer: `Gemini (${gRes.model}) devolvió un error: ${gRes.error}`, source: 'GEMINI_ERROR', externalModel: true };
       }
     } else if ((cfg.provider === 'openai' || !cfg.provider) && cfg.apiKey) {
       const oRes = await fetch('https://api.openai.com/v1/chat/completions', {
@@ -2332,23 +2325,16 @@ Acciones válidas:
       throw Error(data?.error?.message || 'Error al transcribir con OpenAI Whisper.');
     }
     if (cfg.provider === 'gemini' && cfg.apiKey) {
-      const model = normalizeGeminiModel(cfg.model);
-      const gRes = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(cfg.apiKey)}`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          contents: [{
-            parts: [
-              { text: 'Transcribe exactamente en español lo que dice este audio, sin comentarios adicionales.' },
-              { inlineData: { mimeType, data: audioBase64 } }
-            ]
-          }]
-        })
-      });
-      const gData = await gRes.json().catch(() => ({}));
-      const txt = gData?.candidates?.[0]?.content?.parts?.[0]?.text;
-      if (txt) return { text: txt.trim() };
-      throw Error(gData?.error?.message || `Error al transcribir con Gemini (${model}).`);
+      const gRes = await callGeminiWithFallback(cfg.apiKey, {
+        contents: [{
+          parts: [
+            { text: 'Transcribe exactamente en español lo que dice este audio, sin comentarios adicionales.' },
+            { inlineData: { mimeType, data: audioBase64 } }
+          ]
+        }]
+      }, cfg.model);
+      if (gRes.text) return { text: gRes.text.trim() };
+      throw Error(gRes.error || `Error al transcribir con Gemini (${gRes.model}).`);
     }
     throw Error('El proveedor de IA configurado no soporta transcripción de audio directa (usá OpenAI o Gemini).');
   }
@@ -8716,9 +8702,56 @@ function chatHtml() {
 }
 
 function normalizeGeminiModel(raw) {
-  let m = String(raw || '').trim().replace(/^models\//i, '').toLowerCase().replace(/\s+/g, '-');
-  if (!m || !m.startsWith('gemini')) return 'gemini-2.5-flash';
-  return m.replace(/[^a-z0-9._-]/g, '');
+  let m = String(raw || '').trim().replace(/^models\//i, '').toLowerCase().replace(/\s+/g, '-').replace(/[^a-z0-9._-]/g, '');
+  if (!/^gemini-\d/.test(m)) return 'gemini-2.5-flash';
+  return m;
+}
+
+async function callGeminiWithFallback(apiKey, payload, preferredModel) {
+  const candidates = [...new Set([
+    normalizeGeminiModel(preferredModel),
+    'gemini-2.5-flash',
+    'gemini-2.0-flash',
+    'gemini-1.5-flash',
+    'gemini-1.5-flash-latest'
+  ])];
+  let lastModel = candidates[0];
+  let lastError = 'Sin respuesta de Gemini.';
+  for (const model of candidates) {
+    lastModel = model;
+    const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload)
+    });
+    const data = await res.json().catch(() => ({}));
+    const txt = data?.candidates?.[0]?.content?.parts?.[0]?.text;
+    if (txt) return { text: txt, model };
+    lastError = data?.error?.message || `HTTP ${res.status}`;
+    if (res.status !== 404 && !/not found|not supported/i.test(lastError)) {
+      return { text: '', model, error: lastError };
+    }
+  }
+  // Auto-discover available generateContent model via ListModels if all static candidates returned 404
+  try {
+    const listRes = await fetch(`https://generativelanguage.googleapis.com/v1beta/models?key=${encodeURIComponent(apiKey)}`);
+    const listData = await listRes.json().catch(() => ({}));
+    const found = (listData?.models || []).find(m => Array.isArray(m.supportedGenerationMethods) && m.supportedGenerationMethods.includes('generateContent'));
+    if (found?.name) {
+      const discovered = found.name.replace(/^models\//i, '');
+      const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${discovered}:generateContent?key=${encodeURIComponent(apiKey)}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload)
+      });
+      const data = await res.json().catch(() => ({}));
+      const txt = data?.candidates?.[0]?.content?.parts?.[0]?.text;
+      if (txt) return { text: txt, model: discovered };
+      lastModel = discovered;
+      lastError = data?.error?.message || `HTTP ${res.status}`;
+    }
+  } catch {}
+  return { text: '', model: lastModel, error: lastError };
 }
 
 function parseActionFromAnswer(rawText) {
