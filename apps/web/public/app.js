@@ -2659,11 +2659,9 @@ function shell() {
       <span id="fab-voice-text">Escuchando comando o consulta…</span>
     </div>
     <button class="fab-ai" id="fab-ai-btn" data-action="assistant" aria-label="Asistente de Inteligencia Artificial" title="Clic: abrir chat · Mantener o Espacio: voz · Arrastrar: mover">
-      <span class="fab-orb" aria-hidden="true"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="3" fill="currentColor" stroke="none"/><path d="M8.5 8.5a5 5 0 0 0 0 7"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/><path d="M5.5 5.5a9.5 9.5 0 0 0 0 13"/><path d="M18.5 5.5a9.5 9.5 0 0 1 0 13"/></svg></span>
-      <span class="fab-text-col">
-        <span>Asistente IA</span>
-        <small>Mantener o Espacio: voz</small>
-      </span>
+      <span class="ai-orb-layer l1" aria-hidden="true"></span>
+      <span class="ai-orb-layer l2" aria-hidden="true"></span>
+      <span class="ai-orb-layer l3" aria-hidden="true"></span>
     </button>
   </div>`;
 }
@@ -8559,10 +8557,11 @@ function configIntegrationDialog(id) {
 }
 
 const MIC_SVG = `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" x2="12" y1="19" y2="22"/></svg>`;
-const AI_ORB_SVG = `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="3" fill="currentColor" stroke="none"/><path d="M8.5 8.5a5 5 0 0 0 0 7"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/><path d="M5.5 5.5a9.5 9.5 0 0 0 0 13"/><path d="M18.5 5.5a9.5 9.5 0 0 1 0 13"/></svg>`;
 let _fabHoldTimer = null;
 let _suppressFabClick = false;
 let _activeVoiceRec = null;
+let _activeMediaRec = null;
+let _speechApiBlocked = false;
 let _fabDrag = null;
 let _spaceHoldTimer = null;
 let _spaceVoiceActive = false;
@@ -8585,7 +8584,7 @@ function assistantDialog() {
     `Contexto en vivo · ${clinicName}`,
     `<div class="assistant-shell">
       <div class="chat-status-bar">
-        <span class="chat-status-pill">${AI_ORB_SVG} Inteligencia Operativa</span>
+        <span class="chat-status-pill"><span class="ai-mini-orb" aria-hidden="true"></span> Inteligencia Operativa</span>
         <span class="chat-kbd">Mantener Espacio · Voz</span>
       </div>
       <div class="chat-messages" id="chat-messages">${chatHtml()}</div>
@@ -8614,12 +8613,12 @@ function chatHtml() {
     const time = m.time ? `<span class="chat-time">${esc(m.time)}</span>` : '';
     if (m.typing) {
       return `<div class="chat-row">
-        <span class="chat-avatar" aria-hidden="true">${AI_ORB_SVG}</span>
+        <span class="ai-mini-orb" aria-hidden="true"></span>
         <div class="chat-bubble"><div class="chat-typing" aria-label="Escribiendo"><span></span><span></span><span></span></div></div>
       </div>`;
     }
     return `<div class="chat-row ${isUser ? 'user' : ''}">
-      ${isUser ? '' : `<span class="chat-avatar" aria-hidden="true">${AI_ORB_SVG}</span>`}
+      ${isUser ? '' : `<span class="ai-mini-orb" aria-hidden="true"></span>`}
       <div class="chat-bubble ${isUser ? 'user' : ''}">${esc(m.text)}${time}</div>
     </div>`;
   }).join('');
@@ -8675,28 +8674,161 @@ async function ensureMicReady() {
   }
 }
 
-function reportSpeechError(err) {
+async function transcribeRecordedAudio(blob) {
+  const aiInteg = await fetchWorkspaceIntegration('ai').catch(() => null);
+  const cfg = aiInteg && aiInteg.status === 'CONNECTED'
+    ? (typeof aiInteg.config === 'string' ? JSON.parse(aiInteg.config || '{}') : (aiInteg.config || {}))
+    : {};
+  if (cfg.provider === 'openai' && cfg.apiKey) {
+    const fd = new FormData();
+    fd.append('file', blob, 'voice.webm');
+    fd.append('model', 'whisper-1');
+    fd.append('language', 'es');
+    const res = await fetch('https://api.openai.com/v1/audio/transcriptions', {
+      method: 'POST',
+      headers: { 'Authorization': `Bearer ${cfg.apiKey}` },
+      body: fd
+    });
+    const data = await res.json().catch(() => ({}));
+    if (data?.text) return data.text.trim();
+  }
+  if (cfg.provider === 'gemini' && cfg.apiKey) {
+    const buf = await blob.arrayBuffer();
+    const bytes = new Uint8Array(buf);
+    let bin = '';
+    for (let i = 0; i < bytes.length; i += 8192) {
+      bin += String.fromCharCode(...bytes.subarray(i, i + 8192));
+    }
+    const base64 = btoa(bin);
+    const model = cfg.model || 'gemini-2.5-flash';
+    const gRes = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(cfg.apiKey)}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        contents: [{
+          parts: [
+            { text: 'Transcribe exactamente en español lo que dice este audio, sin comentarios adicionales.' },
+            { inlineData: { mimeType: blob.type || 'audio/webm', data: base64 } }
+          ]
+        }]
+      })
+    });
+    const gData = await gRes.json().catch(() => ({}));
+    const txt = gData?.candidates?.[0]?.content?.parts?.[0]?.text;
+    if (txt) return txt.trim();
+  }
+  throw Error('Tu navegador bloquea el dictado nativo de Google. Conectá OpenAI o Gemini en Integraciones para usar voz universal en cualquier navegador.');
+}
+
+async function startRecordedVoiceFallback(mode = 'fab') {
+  const fab = $('#fab-ai-btn');
+  const pill = $('#fab-voice-pill');
+  const pillText = $('#fab-voice-text');
+  const micBtn = $('#chat-mic-btn');
+  const input = $('#chat-input');
+  if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === 'undefined') {
+    toast('Tu navegador no soporta grabación de audio.', true);
+    return;
+  }
+  if (_activeMediaRec) {
+    try { _activeMediaRec.stop(); } catch {}
+    return;
+  }
+  let stream;
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+  } catch (err) {
+    toast(`No se pudo acceder al micrófono (${err?.name || 'permiso'}).`, true);
+    return;
+  }
+  const chunks = [];
+  const mime = MediaRecorder.isTypeSupported('audio/webm') ? 'audio/webm' : '';
+  const mr = mime ? new MediaRecorder(stream, { mimeType: mime }) : new MediaRecorder(stream);
+  _activeMediaRec = mr;
+
+  const resetUi = () => {
+    _activeMediaRec = null;
+    stream.getTracks().forEach(t => t.stop());
+    fab?.classList.remove('is-listening', 'is-holding');
+    pill?.classList.remove('show');
+    if (pillText) pillText.textContent = 'Escuchando comando o consulta…';
+    micBtn?.classList.remove('is-listening');
+  };
+
+  if (mode === 'fab') {
+    fab?.classList.add('is-listening');
+    pill?.classList.add('show');
+    if (pillText) pillText.textContent = 'Grabando audio… soltá o tocá la burbuja para enviar';
+  } else {
+    micBtn?.classList.add('is-listening');
+  }
+
+  const autoStopTimer = setTimeout(() => {
+    if (_activeMediaRec === mr && mr.state === 'recording') {
+      try { mr.stop(); } catch {}
+    }
+  }, 12000);
+
+  mr.ondataavailable = (ev) => {
+    if (ev.data && ev.data.size > 0) chunks.push(ev.data);
+  };
+  mr.onstop = async () => {
+    clearTimeout(autoStopTimer);
+    const blob = new Blob(chunks, { type: mr.mimeType || 'audio/webm' });
+    resetUi();
+    if (blob.size < 400) return;
+    try {
+      if (mode === 'fab') {
+        pill?.classList.add('show');
+        if (pillText) pillText.textContent = 'Procesando voz…';
+      }
+      const text = await transcribeRecordedAudio(blob);
+      pill?.classList.remove('show');
+      if (text) {
+        if (mode === 'chat') {
+          if (input) input.value = '';
+          await sendChat(text);
+        } else {
+          await executeVoiceCommand(text);
+        }
+      }
+    } catch (err) {
+      pill?.classList.remove('show');
+      toast(err.message || 'No se pudo transcribir el audio.', true);
+    }
+  };
+  mr.start();
+}
+
+function reportSpeechError(err, mode = 'fab') {
   if (!err || err === 'no-speech' || err === 'aborted') return;
-  if (err === 'not-allowed' || err === 'service-not-allowed') {
+  if (err === 'network' || err === 'service-not-allowed') {
+    _speechApiBlocked = true;
+    startRecordedVoiceFallback(mode);
+    return;
+  }
+  if (err === 'not-allowed') {
     toast('El navegador bloqueó el reconocimiento de voz. Revisá el permiso del micrófono.', true);
   } else if (err === 'audio-capture') {
     toast('No se pudo capturar audio del micrófono (verificá que no esté en uso por otra app).', true);
-  } else if (err === 'network') {
-    toast('El reconocimiento de voz requiere conexión o usar Chrome/Edge (navegadores como Brave bloquean este servicio).', true);
   } else {
     toast(`Error de dictado por voz: ${err}`, true);
   }
 }
 
 async function startFabVoiceListening() {
+  if (_activeMediaRec) {
+    try { _activeMediaRec.stop(); } catch {}
+    return;
+  }
   const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if (!SR || _speechApiBlocked) {
+    await startRecordedVoiceFallback('fab');
+    return;
+  }
   const fab = $('#fab-ai-btn');
   const pill = $('#fab-voice-pill');
   const pillText = $('#fab-voice-text');
-  if (!SR) {
-    toast('Tu navegador no soporta dictado por voz nativo (usá Chrome o Edge).', true);
-    return;
-  }
   if (_activeVoiceRec) {
     try { _activeVoiceRec.stop(); } catch {}
     _activeVoiceRec = null;
@@ -8740,7 +8872,7 @@ async function startFabVoiceListening() {
       try { rec.start(); return; } catch {}
     }
     resetUi();
-    reportSpeechError(err);
+    reportSpeechError(err, 'fab');
   };
   rec.onend = async () => {
     const text = finalText.trim();
@@ -8751,18 +8883,22 @@ async function startFabVoiceListening() {
     rec.start();
   } catch (err) {
     resetUi();
-    toast(`No se pudo iniciar el micrófono (${err?.message || 'error'}).`, true);
+    await startRecordedVoiceFallback('fab');
   }
 }
 
 async function toggleChatMic() {
-  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-  const micBtn = $('#chat-mic-btn');
-  const input = $('#chat-input');
-  if (!SR) {
-    toast('Tu navegador no soporta dictado por voz nativo (usá Chrome o Edge).', true);
+  if (_activeMediaRec) {
+    try { _activeMediaRec.stop(); } catch {}
     return;
   }
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if (!SR || _speechApiBlocked) {
+    await startRecordedVoiceFallback('chat');
+    return;
+  }
+  const micBtn = $('#chat-mic-btn');
+  const input = $('#chat-input');
   if (_activeVoiceRec) {
     try { _activeVoiceRec.stop(); } catch {}
     _activeVoiceRec = null;
@@ -8791,7 +8927,7 @@ async function toggleChatMic() {
   rec.onerror = (ev) => {
     _activeVoiceRec = null;
     micBtn?.classList.remove('is-listening');
-    reportSpeechError(ev?.error);
+    reportSpeechError(ev?.error, 'chat');
   };
   rec.onend = async () => {
     _activeVoiceRec = null;
@@ -8807,6 +8943,7 @@ async function toggleChatMic() {
   } catch {
     _activeVoiceRec = null;
     micBtn?.classList.remove('is-listening');
+    await startRecordedVoiceFallback('chat');
   }
 }
 
@@ -8898,6 +9035,9 @@ document.addEventListener('keyup', (e) => {
     _spaceVoiceActive = false;
     if (_activeVoiceRec) {
       try { _activeVoiceRec.stop(); } catch {}
+    }
+    if (_activeMediaRec) {
+      try { _activeMediaRec.stop(); } catch {}
     }
   }
 });
@@ -9428,6 +9568,10 @@ document.addEventListener('click', async e => {
         }
         if (_activeVoiceRec) {
           try { _activeVoiceRec.stop(); } catch {}
+          break;
+        }
+        if (_activeMediaRec) {
+          try { _activeMediaRec.stop(); } catch {}
           break;
         }
         assistantDialog();
