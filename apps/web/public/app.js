@@ -7166,7 +7166,8 @@ function isMattioliBrand() {
   return wsId === 'ws-db919406' || /mattioli/i.test(wsName) || /mattioli/i.test(email);
 }
 
-const MATTIOLI_LOGO_SVG = `<svg width="56" height="28" viewBox="0 0 120 56" fill="none" xmlns="http://www.w3.org/2000/svg"><path d="M28 42C15 42 7 34 7 24C7 14 15 6 28 6C42 6 52 20 62 32C71 42 80 48 92 48C105 48 113 40 113 30C113 20 105 12 92 12C80 12 70 22 61 32" stroke="#0d6e66" stroke-width="5.5" stroke-linecap="round"/><path d="M58 24C67 14 78 6 92 6" stroke="#b8864b" stroke-width="4" stroke-linecap="round"/></svg>`;
+const MATTIOLI_LOGO_SVG = `<img src="/assets/mattioli-lsf-logo.png" alt="Laboratorio de Salud Funcional · By Dra. Mattioli" style="height:68px;width:auto;object-fit:contain;display:block">`;
+const MATTIOLI_MARK_IMG = `<img src="/assets/mattioli-mark.png" alt="Dra. Mattioli" style="height:34px;width:auto;object-fit:contain;display:block">`;
 const MATTIOLI_FOOTER_HTML = `<div class="mattioli-doc-footer">Dra. Maria Jose Mattioli · M.N. 100.330 · Lucio V. Mansilla 2686 3º 8, CABA · +54 11 2327 1371<br>dramattioli.com · @dra_mattioli · Medicina Integrativa y Funcional</div>`;
 
 function printClinicalProtocolDocument(patientId) {
@@ -7226,7 +7227,7 @@ function printClinicalProtocolDocument(patientId) {
   <div class="page">
     <div class="hdr">
       <div style="display:flex;align-items:center;gap:10px">
-        ${isMattioliBrand() ? MATTIOLI_LOGO_SVG : ''}
+        ${isMattioliBrand() ? MATTIOLI_MARK_IMG : ''}
         <div>
           <strong style="color:#0d6e66;font-size:15px">${isMattioliBrand() ? 'Dra. Mattioli · Medicina Integrativa' : esc(S.data?.workspace?.name || 'Abundance Clinic OS')}</strong>
           <div style="font-size:11px;color:#64748b">${esc(doc.name)} · ${esc(doc.licenseNumber)}</div>
@@ -7343,7 +7344,8 @@ function printQuoteDocument(id) {
   if (!win) return toast('Habilita las ventanas emergentes para ver o imprimir el PDF.', true);
 
   if (isMattioliBrand()) {
-    const motCons = meta.motivoConsulta || meta.clinicalContext || p?.notes || 'Evaluación clínica integral y recuperación funcional.';
+    const cleanPNotes = (p?.notes && !/importado desde|gohighlevel|\bghl\b/i.test(p.notes)) ? p.notes : '';
+    const motCons = meta.motivoConsulta || meta.clinicalContext || cleanPNotes || 'Evaluación clínica integral y recuperación funcional.';
     const diags = meta.diagnosticos || p?.medicalHistory?.pathological || 'En evaluación funcional integrativa.';
     const meds = meta.medicacionActual || p?.medicalHistory?.medications || 'Sin medicación crónica declarada.';
     const ests = meta.estudiosResumen || 'Evaluación clínica basal y estudios solicitados en Historia Clínica.';
@@ -7388,13 +7390,8 @@ function printQuoteDocument(id) {
         <div>
           <div class="m-brand-left">
             ${MATTIOLI_LOGO_SVG}
-            <div>
-              <div style="font-size:18px;font-weight:700;color:#1e293b">Dra. Mattioli</div>
-              <div class="sans" style="font-size:11px;color:#b8864b;font-weight:600">Medicina Integrativa</div>
-            </div>
           </div>
-          <div class="sans" style="font-size:10.5px;font-weight:800;color:#0d6e66;letter-spacing:0.6px;margin-top:8px">LABORATORIO DE SALUD FUNCIONAL</div>
-          <div class="sans" style="font-size:10.5px;color:#64748b">Buenos Aires · Argentina</div>
+          <div class="sans" style="font-size:10.5px;color:#64748b;margin-top:4px">Buenos Aires · Argentina</div>
         </div>
         <div style="text-align:right">
           <div style="font-size:20px;color:#b8864b;letter-spacing:1.2px;font-weight:700">SIGNATURE</div>
@@ -7799,24 +7796,35 @@ function printPrescriptionDocument(id) {
   win.document.close();
 }
 
+function cleanClinicalNotes(raw) {
+  const s = String(raw || '').trim();
+  if (!s || /importado desde|gohighlevel|\bghl\b/i.test(s)) return '';
+  return s;
+}
+
 function quoteForm(patientId = null) {
-  const p = patientId ? patientBy(patientId) : (S.selectedPatient ? patientBy(S.selectedPatient) : S.data.patients[0]);
+  const preId = patientId || (typeof S.selectedPatient === 'string' ? S.selectedPatient : S.selectedPatient?.id) || '';
+  const p = preId ? patientBy(preId) : null;
   const mh = p?.medicalHistory || {};
+  const patRecs0 = p ? (S.data?.records || []).filter(r => r.patientId === p.id) : [];
+  const initMotivo = cleanClinicalNotes(p?.notes) || patRecs0[0]?.content?.subjective || '';
   const defaultItems = [
     { description: 'Cámara Hiperbárica (Sesiones de Oxigenación 1.45 ATA)', quantity: 5, unitPrice: 45000 },
     { description: 'Sueroterapia Endovenosa Personalizada (Vitamina C + Oligoelementos)', quantity: 5, unitPrice: 65000 },
     { description: 'Cabina de Fotobiomodulación Sistémica (Luz Roja 660nm + Infrarroja 850nm)', quantity: 5, unitPrice: 32000 }
   ];
-  const initialContext = mh.pathological && mh.pathological !== 'Sin patologías crónicas declaradas.'
-    ? `Paciente con antecedentes de: ${mh.pathological}. ${mh.medications ? `Medicación actual: ${mh.medications}.` : ''} Se diseña Etapa 1 intensiva de regeneración celular.`
-    : `Programa personalizado para ${nameOf(p)}, enfocado en optimización mitocondrial, modulación inflamatoria y recuperación de vitalidad biológica.`;
+  const initialContext = p
+    ? (mh.pathological && mh.pathological !== 'Sin patologías crónicas declaradas.'
+        ? `Paciente con antecedentes de: ${mh.pathological}. ${mh.medications ? `Medicación actual: ${mh.medications}.` : ''} Se diseña Etapa 1 intensiva de regeneración celular.`
+        : `Programa personalizado para ${nameOf(p)}, enfocado en optimización mitocondrial, modulación inflamatoria y recuperación de vitalidad biológica.`)
+    : 'Seleccioná un paciente arriba y presioná "Redactar Memoria Descriptiva con IA" o completá manualmente las secciones del documento.';
 
-  formDialog('quote', 'Nuevo Programa Clínico & Presupuesto con IA', 'Genera presupuestos médicos o programas integrales de múltiples páginas estilo "Programa Signature" con asistencia de IA.',
+  formDialog('quote', 'Nuevo Programa Clínico & Presupuesto', 'Seleccioná un paciente y personalizá el documento "Programa Signature" (podés redactar la memoria descriptiva con IA o editarla manualmente).',
     `<div class="form-field full" style="background:linear-gradient(135deg,#f0fdf4 0%,#eff6ff 100%);border:1px solid #bbf7d0;border-radius:10px;padding:12px 14px;margin-bottom:4px">
       <div class="between" style="flex-wrap:wrap;gap:8px">
         <div>
           <strong style="font-size:13px;color:#14532d;display:flex;align-items:center;gap:6px">${icon('spark', 15)} Asistente IA · Generador de Programa Clínico Signature</strong>
-          <span class="tiny muted">Redacta automáticamente los fundamentos clínicos, objetivos, detalle de las 3 terapias y opciones de pago (contado vs. 3 cuotas con 10% recargo).</span>
+          <span class="tiny muted">Lee la Historia Clínica del paciente elegido y redacta automáticamente la memoria descriptiva, objetivos, fundamento y opciones de pago.</span>
         </div>
         <div class="flex" style="gap:6px;flex-wrap:wrap">
           <button type="button" class="btn small primary" id="btn-ai-quote-memory" style="background:#0d6e66">${icon('spark', 12)} Redactar Memoria Descriptiva con IA</button>
@@ -7825,7 +7833,14 @@ function quoteForm(patientId = null) {
         </div>
       </div>
     </div>` +
-    patientSelect(p?.id) +
+    `<div class="form-field full">
+      <label for="quote-patient-search">Buscar y Seleccionar Paciente *</label>
+      <input type="search" id="quote-patient-search" placeholder="Escribí nombre, apellido o DNI para filtrar..." autocomplete="off" style="margin-bottom:6px">
+      <select id="field-patientId" name="patientId" required>
+        <option value="">-- Seleccionar paciente --</option>
+        ${(S.data?.patients || []).map(pt => `<option value="${esc(pt.id)}" ${pt.id === p?.id ? 'selected' : ''}>${esc(nameOf(pt))} (DNI ${esc(pt.dni || '—')})</option>`).join('')}
+      </select>
+    </div>` +
     selectField('Profesional responsable (Imprime firma y matrícula)', 'doctorId', (S.data.doctors || []).map(d => [d.id, `${d.name} (${d.licenseNumber || 'M.N.'})`]), S.doctor || S.data.doctors[0]?.id) +
     field('Título del Programa / Tratamiento *', 'title', 'text', 'Programa Signature · Etapa 1 (Cámara Hiperbárica + Sueroterapia + Fotobiomodulación)', 'required maxlength="200" placeholder="Ej: Programa Signature · Etapa 1"', true) +
     selectField('Moneda', 'currency', [['ARS', 'ARS - Pesos Argentinos'], ['USD', 'USD - Dólares Estadounidenses']], 'ARS') +
@@ -7855,7 +7870,7 @@ function quoteForm(patientId = null) {
       <summary style="cursor:pointer;font-weight:700;font-size:12.5px;color:#1b4c37">Memoria Descriptiva & Secciones del Programa Signature (Editables / Generadas por IA)</summary>
       <div class="form-grid" style="margin-top:10px">
         ${field('Subtítulo de Etapa', 'stageSubtitle', 'text', 'ETAPA 1 · PROGRAMA INTENSIVO', '', true)}
-        ${area('Motivo de consulta del paciente', 'motivoConsulta', p?.notes || '', 'style="height:54px" placeholder="Síntomas, dolor, fatiga, motivo principal..."')}
+        ${area('Motivo de consulta del paciente', 'motivoConsulta', initMotivo, 'style="height:54px" placeholder="Síntomas, dolor, fatiga, motivo principal..."')}
         ${area('Diagnósticos', 'diagnosticos', mh.pathological || '', 'style="height:54px" placeholder="Diagnósticos clínicos o funcionales..."')}
         ${area('Medicación / Suplementación actual', 'medicacionActual', mh.medications || '', 'style="height:52px" placeholder="Medicación o suplementación vigente..."')}
         ${area('Estudios realizados / solicitados', 'estudiosResumen', '', 'style="height:52px" placeholder="Laboratorios, PIC, imágenes, test..."')}
@@ -7915,34 +7930,75 @@ function quoteForm(patientId = null) {
       container?.append(row);
     });
 
+    const syncPatientFields = (pat) => {
+      if (!pat) return;
+      const cmh = pat.medicalHistory || {};
+      const recs = (S.data?.records || []).filter(r => r.patientId === pat.id);
+      const mot = cleanClinicalNotes(pat.notes) || recs[0]?.content?.subjective || '';
+      if ($('#field-motivoConsulta')) $('#field-motivoConsulta').value = mot;
+      if ($('#field-diagnosticos')) $('#field-diagnosticos').value = cmh.pathological || recs[0]?.problem || '';
+      if ($('#field-medicacionActual')) $('#field-medicacionActual').value = cmh.medications || '';
+      if ($('#field-estudiosResumen')) $('#field-estudiosResumen').value = recs.filter(r => r.type === 'LAB' || r.type === 'STUDY').map(r => r.title || r.problem).slice(0, 3).join(' · ');
+      if ($('#field-clinicalContext')) $('#field-clinicalContext').value = `Programa personalizado para ${nameOf(pat)}${cmh.pathological ? ` (antecedentes: ${cmh.pathological})` : ''}.`;
+    };
+
+    $('#quote-patient-search')?.addEventListener('input', (ev) => {
+      const q = ev.target.value.toLowerCase().trim();
+      const sel = $('#field-patientId');
+      if (!sel) return;
+      const curVal = sel.value;
+      const list = q
+        ? (S.data?.patients || []).filter(pt => `${nameOf(pt)} ${pt.dni || ''}`.toLowerCase().includes(q))
+        : (S.data?.patients || []);
+      sel.innerHTML = `<option value="">-- Seleccionar paciente (${list.length}) --</option>` +
+        list.map(pt => `<option value="${esc(pt.id)}" ${pt.id === curVal ? 'selected' : ''}>${esc(nameOf(pt))} (DNI ${esc(pt.dni || '—')})</option>`).join('');
+    });
+
+    $('#field-patientId')?.addEventListener('change', (ev) => {
+      const pat = patientBy(ev.target.value);
+      syncPatientFields(pat);
+    });
+
     const setProgramPreset = (preset) => {
       const patId = $('#field-patientId')?.value;
-      const curPat = patientBy(patId) || p;
+      const curPat = patId ? patientBy(patId) : null;
       const curMh = curPat?.medicalHistory || {};
-      const patRecords = (S.data?.records || []).filter(r => r.patientId === curPat?.id);
+      const patRecords = curPat ? (S.data?.records || []).filter(r => r.patientId === curPat.id) : [];
       const lastProblem = patRecords[0]?.problem || patRecords[0]?.title || curMh.pathological || 'Fatiga celular y modulación inflamatoria';
+      const patLabel = curPat ? nameOf(curPat) : 'el/la paciente';
       if (preset === 'stage1') {
         if ($('#field-title')) $('#field-title').value = 'Programa Signature · Etapa 1 (Cámara Hiperbárica + Sueroterapia + Fotobiomodulación)';
-        if ($('#field-stageSubtitle')) $('#field-stageSubtitle').value = 'ETAPA 1 · PROGRAMA CLÍNICO INTENSIVO PERSONALIZADO';
-        if ($('#field-clinicalContext')) $('#field-clinicalContext').value = `Diseñado para ${nameOf(curPat)} (foco clínico: ${lastProblem}). Combina las tres terapias pilares para restaurar la oxigenación tisular, reponer micronutrientes esenciales por vía endovenosa y activar la energía mitocondrial.`;
+        if ($('#field-stageSubtitle')) $('#field-stageSubtitle').value = 'ETAPA 1 · PROGRAMA INTENSIVO';
+        if ($('#field-clinicalContext')) $('#field-clinicalContext').value = `Diseñado para ${patLabel} (foco clínico: ${lastProblem}). Combina las tres terapias pilares para restaurar la oxigenación tisular, reponer micronutrientes esenciales por vía endovenosa y activar la energía mitocondrial.`;
+        if ($('#field-rationale')) $('#field-rationale').value = 'Esta primera etapa está pensada para producir un cambio de fondo. Concentramos las sesiones para bajar la inflamación y el estrés oxidativo, mejorar la oxigenación de los tejidos y darle a las células los nutrientes y la energía que necesitan para responder y reparar.';
+        if ($('#field-objectivesText')) $('#field-objectivesText').value = 'Reducir la inflamación celular y el dolor.\nEnergía sostenida y mejor concentración durante el día.\nDigestión estable y mejor tolerancia.\nUn sistema nervioso más regulado (seguimiento con VFC Polar H10).';
+        if ($('#field-schedulePlan')) $('#field-schedulePlan').value = 'Semanas 1 a 4: 2 jornadas combinadas y 1 cámara sola por semana. Semanas 5 a 12: 1 jornada combinada por semana. Al cierre: consulta de reevaluación.';
       } else {
         if ($('#field-title')) $('#field-title').value = 'Programa Signature · Detox Celular & Longevidad Saludable';
         if ($('#field-stageSubtitle')) $('#field-stageSubtitle').value = 'PROGRAMA INTEGRATIVO DE DETOXIFICACIÓN Y LONGEVIDAD';
-        if ($('#field-clinicalContext')) $('#field-clinicalContext').value = `Protocolo avanzado para ${nameOf(curPat)} orientado a quelación suave, soporte antioxidante con Glutatión/Vitamina C, fotobiomodulación y oxigenación hiperbárica.`;
+        if ($('#field-clinicalContext')) $('#field-clinicalContext').value = `Protocolo avanzado para ${patLabel} orientado a soporte antioxidante con Glutatión/Vitamina C, fotobiomodulación y oxigenación hiperbárica.`;
+        if ($('#field-rationale')) $('#field-rationale').value = 'Abordaje progresivo de detoxificación hepática, celular y mitocondrial para optimizar biomarcadores de longevidad y vitalidad sostenida.';
+        if ($('#field-objectivesText')) $('#field-objectivesText').value = 'Optimizar capacidad antioxidante endógena.\nMejorar calidad de sueño y variabilidad cardíaca.\nReducir carga inflamatoria sistémica.\nConsolidar hábitos antiinflamatorios.';
       }
-      toast('Programa clínico personalizado con IA a partir de la historia clínica del paciente.');
+      if (curPat) syncPatientFields(curPat);
+      toast(`Preset "${preset === 'stage1' ? 'Signature · Etapa 1' : 'Longevidad & Detox'}" aplicado.`);
     };
 
     $('#btn-ai-signature-stage1')?.addEventListener('click', () => setProgramPreset('stage1'));
     $('#btn-ai-signature-longevity')?.addEventListener('click', () => setProgramPreset('longevity'));
     $('#btn-ai-quote-memory')?.addEventListener('click', async () => {
-      const btn = $('#btn-ai-quote-memory');
+      const btnEl = $('#btn-ai-quote-memory');
       const patId = $('#field-patientId')?.value;
-      const curPat = patientBy(patId) || p;
+      if (!patId) {
+        toast('Seleccioná primero un paciente para redactar su Memoria Descriptiva con IA.', true);
+        $('#quote-patient-search')?.focus();
+        return;
+      }
+      const curPat = patientBy(patId);
       const curMh = curPat?.medicalHistory || {};
       const patRecords = (S.data?.records || []).filter(r => r.patientId === curPat?.id).slice(0, 5);
       const recSummary = patRecords.map(r => `${r.problem || r.title || ''}: ${r.content?.subjective || r.content?.assessment || r.content?.notes || ''}`).join(' | ');
-      if (btn) { btn.disabled = true; btn.textContent = 'Redactando con IA...'; }
+      if (btnEl) { btnEl.disabled = true; btnEl.textContent = 'Redactando con IA...'; }
       try {
         const prompt = `Redacta una Memoria Descriptiva médica empática y clara para el Programa Signature de ${nameOf(curPat)} (DNI ${curPat?.dni || '—'}). Antecedentes: ${curMh.pathological || 'sin datos'}. Medicación: ${curMh.medications || 'sin datos'}. Alergias: ${curMh.allergies || 'ninguna'}. Registros recientes: ${recSummary || 'primera consulta'}. Devuelve SOLO un JSON válido con las claves: motivoConsulta, diagnosticos, medicacionActual, estudiosResumen, objetivoPrincipal, rationale, objectives (array de 4 strings), schedulePlan.`;
         const res = await api('/api/copilot', 'POST', { text: prompt });
@@ -7965,7 +8021,7 @@ function quoteForm(patientId = null) {
       } catch {
         setProgramPreset('stage1');
       } finally {
-        if (btn) { btn.disabled = false; btn.innerHTML = `${icon('spark', 12)} Redactar Memoria Descriptiva con IA`; }
+        if (btnEl) { btnEl.disabled = false; btnEl.innerHTML = `${icon('spark', 12)} Redactar Memoria Descriptiva con IA`; }
       }
     });
   }, 50);
@@ -10417,7 +10473,7 @@ document.addEventListener('click', async e => {
         break;
       }
       case 'new-quote':
-        quoteForm(el.dataset.patientId || S.selectedPatient);
+        quoteForm(el.dataset.patientId || null);
         break;
       case 'print-quote':
         printQuoteDocument(id);

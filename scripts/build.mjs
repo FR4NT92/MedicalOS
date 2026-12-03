@@ -32,6 +32,14 @@ if (existsSync(pub)) {
     const src = join(pub, f);
     if (existsSync(src)) writeFileSync(join(out, f), readFileSync(src));
   }
+  const assetsDir = join(pub, 'assets');
+  if (existsSync(assetsDir)) {
+    mkdirSync(join(out, 'assets'), { recursive: true });
+    for (const af of ['mattioli-lsf-logo.png', 'mattioli-mark.png']) {
+      const asrc = join(assetsDir, af);
+      if (existsSync(asrc)) writeFileSync(join(out, 'assets', af), readFileSync(asrc));
+    }
+  }
 }
 
 if (existsSync(join(pub, 'index.html')) && existsSync(join(pub, 'preview-adapter.js')) && existsSync(join(pub, 'preview-seed.json'))) {
