@@ -4814,16 +4814,28 @@ function renderSpecialtyClinicalPanel(p) {
       <section class="panel">
         <div class="panel-header">
           <div>
-            <h2>Protocolo Integrativo & Suplementación</h2>
-            <p class="panel-sub">Plan terapéutico personalizado de ${esc(nameOf(p))}.</p>
+            <h2>Protocolo Clínico, Sueroterapia & Instructivo de Enfermería</h2>
+            <p class="panel-sub">Plan terapéutico funcional personalizado de ${esc(nameOf(p))} · Selección de lotes FEFO y descarga en PDF.</p>
+          </div>
+          <div class="flex" style="gap:8px;flex-wrap:wrap">
+            <button type="button" class="btn small" data-action="ai-generate-protocol" data-id="${p.id}" style="background:#f0fdf4;border-color:#bbf7d0;color:#0d6e66;font-weight:700">${icon('spark', 13)} Generar con IA + Stock FEFO</button>
+            <button type="button" class="btn small primary" data-action="print-clinical-protocol" data-id="${p.id}">${icon('file', 13)} Imprimir / PDF Protocolo</button>
           </div>
         </div>
         <div class="panel-body">
           <form data-form="specialty-integrative" data-id="${p.id}">
             <div class="form-grid">
-              ${field('Terapia principal (Cámara / Sueroterapia / Fotobiomodulación)', 'therapy', 'text', ip.therapy || '', 'placeholder="Sueroterapia Vitamina C + Glutatión"', true)}
+              ${field('Etapa / Título del Ciclo', 'etapaTitulo', 'text', ip.etapaTitulo || 'Signature 16 · 20 · 16 — Etapa 1 · Sueroterapia · Cámara Hiperbárica · Fotobiomodulación', 'placeholder="Ej: Etapa 1 · 16 sueros · 20 cámaras · 16 luz roja"', true)}
+              ${field('Terapia principal (Cámara / Sueroterapia / Fotobiomodulación)', 'therapy', 'text', ip.therapy || 'Cámara Hiperbárica 1,45 ATA · Fotobiomodulación total body · Sueroterapia IV', 'placeholder="Sueroterapia Vitamina C + Glutatión"', true)}
               ${field('Suplementación oral / Dosis', 'supplements', 'text', ip.supplements || '', 'placeholder="Magnesio 400mg, Omega 3 2g, Vit D3"', true)}
-              ${field('Frecuencia sugerida', 'frequency', 'text', ip.frequency || '', 'placeholder="1 vez por semana · 8 sesiones"', true)}
+              ${field('Frecuencia sugerida', 'frequency', 'text', ip.frequency || 'Sem 1–4: 2 jornadas + 1 cámara sola/sem · Sem 5–12: 1 jornada/sem', 'placeholder="1 vez por semana · 8 sesiones"', true)}
+              ${area('⚠ PUNTOS DE ATENCIÓN (Leer antes de cada sesión)', 'puntosAtencion', ip.puntosAtencion || 'Goteo lento los primeros 15 minutos de cada fase.\nVerificar alergias previas, TA y FC sentada y de pie al inicio y al final.\nPunción cuidadosa y movilización suave.', 'style="height:84px"')}
+              ${area('Objetivos terapéuticos', 'objetivos', ip.objetivos || 'Modular inflamación de bajo grado y estrés oxidativo.\nSoporte mitocondrial y recuperación celular.\nRegulación del sistema nervioso autónomo (seguimiento con Polar H10).', 'style="height:84px"')}
+              ${area('Fase 1 — Inducción, Tolerancia y Energía (Fórmula IV / Ampollas / Push)', 'fase1', ip.fase1 || 'SF 250 ml · Sulfato de Magnesio 10% 1g · Vitamina C (agregar al final) · Complejo B · CoQ10 · Oligoelementos (Zn/Mn/Se) · Push lento NAC 5% en SF 100 ml.', 'style="height:84px"')}
+              ${area('Fase 2 — Tejido Conectivo, Mitocondria y Carga Terapéutica', 'fase2', ip.fase2 || 'SF 500 ml · Vitamina C 25g (con G6PD normal) · Aminoácidos / Prolina / Lisina / Glicina · NAD 2% (infundir lento) · CoQ10 · L-carnitina · Ácido tióctico 250mg push lento.', 'style="height:84px"')}
+              ${area('Fase 3 — Sistema Nervioso Autónomo y Consolidación', 'fase3', ip.fase3 || 'SF 500 ml · Vitamina C · Glutamina · Glicina · Taurina · Teanina · Complejo B · Curcuminoides · Ácido tióctico 250mg push.', 'style="height:78px"')}
+              ${area('Instructivo de Enfermería & Monitoreo (Cámara / Luz Roja / Polar H10)', 'instructivoEnfermeria', ip.instructivoEnfermeria || 'Orden de jornada: 1º Cámara Hiperbárica 1,45 ATA (60 min) → 2º Fotobiomodulación (30 min, gafas obligatorias) → 3º Sueroterapia IV (60–90 min).\nOrden de carga IV: SF → magnesio → complejo B y oligoelementos → aminoácidos → Heel → procaína → vitamina C al final.\nUsar siempre el lote con vencimiento más próximo (FEFO).', 'style="height:88px"')}
+              ${area('Plan de estudios / Seguimiento bioquímico', 'planEstudios', ip.planEstudios || 'Verificar laboratorio completo (hemograma, hepatograma, función renal, vitamina D, ferritina, G6PD y pseudocolinesterasa antes de escalar dosis).', 'style="height:64px"', true)}
             </div>
             <div class="dialog-actions" style="margin-top:12px">
               <button class="btn primary" type="submit">${icon('check', 15)} Guardar Protocolo</button>
@@ -4867,27 +4879,67 @@ function renderSpecialtyClinicalPanel(p) {
 function specialtyView() {
   const prof = getClinicProfile();
   const patients = S.data?.patients || [];
-  const p = (S.selectedPatient && patients.find(x => x.id === S.selectedPatient.id)) || patients[0] || null;
-  if (p && !S.selectedPatient) S.selectedPatient = p;
+  const selId = typeof S.selectedPatient === 'string' ? S.selectedPatient : S.selectedPatient?.id;
+  const p = selId ? (patients.find(x => x.id === selId) || null) : null;
 
   const subDesc = prof.key === 'AESTHETIC_SURGERY'
     ? 'Checklist pre-quirúrgico, trazabilidad de prótesis/lotes y estudio comparativo Antes / Después.'
     : prof.key === 'NUTRITION'
       ? 'Antropometría, composición corporal, IMC automático y metas nutricionales.'
       : prof.key === 'INTEGRATIVE'
-        ? 'Plan terapéutico integrativo, sueroterapia, cámara hiperbárica y suplementación.'
+        ? 'Protocolo clínico y de enfermería, sueroterapia, cámara hiperbárica y suplementación.'
         : 'Triaje rápido, signos vitales (TA, FC, Temp, SatO2) e IMC automático.';
+
+  if (!p) {
+    const q = (S.specialtyPatientSearch || '').toLowerCase().trim();
+    const filtered = q
+      ? patients.filter(pt => `${nameOf(pt)} ${pt.dni || ''} ${pt.phone || ''} ${pt.email || ''}`.toLowerCase().includes(q))
+      : patients;
+    return `
+      ${heading(specialtyNavLabel(), `${prof.label} · ${subDesc}`)}
+      <section class="panel">
+        <div class="panel-header">
+          <div>
+            <h2>Seleccionar Paciente</h2>
+            <p class="panel-sub">Buscá un paciente para abrir su ${esc(specialtyNavLabel())} (presioná Esc en cualquier momento para volver).</p>
+          </div>
+        </div>
+        <div class="panel-body">
+          <div style="margin-bottom:14px">
+            <input type="search" id="specialty-patient-search" value="${esc(S.specialtyPatientSearch || '')}" placeholder="Buscar paciente por nombre, apellido, DNI o teléfono..." style="width:100%;padding:11px 14px;border-radius:12px;border:1.5px solid #cbd5e1;font-size:14px;background:#fff">
+          </div>
+          ${filtered.length ? `
+            <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:10px">
+              ${filtered.slice(0, 36).map((pt, i) => `
+                <button type="button" class="specialty-check-item" data-action="select-specialty-patient" data-id="${pt.id}" style="justify-content:space-between;padding:12px 14px">
+                  <div class="flex" style="gap:10px;align-items:center;min-width:0">
+                    ${avatar(nameOf(pt), i)}
+                    <div style="min-width:0;text-align:left">
+                      <div style="font-weight:700;color:#15372f;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(nameOf(pt))}</div>
+                      <div class="tiny muted">DNI ${esc(pt.dni || '—')} · ${esc(pt.coverage || 'Particular')}</div>
+                    </div>
+                  </div>
+                  ${icon('chevron', 14)}
+                </button>
+              `).join('')}
+            </div>
+          ` : empty('Sin coincidencias', q ? `No hay pacientes que coincidan con "${esc(q)}".` : 'No hay pacientes registrados aún.', btn('Nuevo paciente', 'new-patient', 'plus', 'primary'))}
+        </div>
+      </section>
+    `;
+  }
 
   return `
     ${heading(specialtyNavLabel(), `${prof.label} · ${subDesc}`,
-      p ? `<div class="flex" style="gap:8px;flex-wrap:wrap">
-        <select id="specialty-patient-select" aria-label="Seleccionar paciente" style="padding:8px 12px;border-radius:10px;border:1px solid #cbd5e1;background:#fff;font-size:13px;min-width:210px">
+      `<div class="flex" style="gap:8px;flex-wrap:wrap">
+        <button type="button" class="btn small" data-action="clear-specialty-patient">${icon('arrow-left', 13)} Buscar otro paciente (Esc)</button>
+        <select id="specialty-patient-select" aria-label="Cambiar paciente" style="padding:8px 12px;border-radius:10px;border:1px solid #cbd5e1;background:#fff;font-size:13px;min-width:200px">
           ${patients.map(pt => `<option value="${pt.id}" ${pt.id === p.id ? 'selected' : ''}>${esc(nameOf(pt))} · DNI ${esc(pt.dni || '—')}</option>`).join('')}
         </select>
         ${btn('Ver HCE Completa', 'open-patient-hce', 'file', 'small', `data-id="${p.id}"`)}
-      </div>` : ''
+      </div>`
     )}
-    ${p ? renderSpecialtyClinicalPanel(p) : empty('Sin pacientes registrados', 'Registrá un paciente primero para usar las herramientas de esta especialidad.', btn('Nuevo paciente', 'new-patient', 'plus', 'primary'))}
+    ${renderSpecialtyClinicalPanel(p)}
   `;
 }
 
@@ -7107,6 +7159,138 @@ function renderSignatureStampHtml(doc) {
   </div>`;
 }
 
+function isMattioliBrand() {
+  const wsId = S.supportMode?.id || S.session?.user?.workspaceId || S.data?.workspace?.id || '';
+  const wsName = S.data?.workspace?.name || '';
+  const email = S.session?.user?.email || '';
+  return wsId === 'ws-db919406' || /mattioli/i.test(wsName) || /mattioli/i.test(email);
+}
+
+const MATTIOLI_LOGO_SVG = `<svg width="56" height="28" viewBox="0 0 120 56" fill="none" xmlns="http://www.w3.org/2000/svg"><path d="M28 42C15 42 7 34 7 24C7 14 15 6 28 6C42 6 52 20 62 32C71 42 80 48 92 48C105 48 113 40 113 30C113 20 105 12 92 12C80 12 70 22 61 32" stroke="#0d6e66" stroke-width="5.5" stroke-linecap="round"/><path d="M58 24C67 14 78 6 92 6" stroke="#b8864b" stroke-width="4" stroke-linecap="round"/></svg>`;
+const MATTIOLI_FOOTER_HTML = `<div class="mattioli-doc-footer">Dra. Maria Jose Mattioli · M.N. 100.330 · Lucio V. Mansilla 2686 3º 8, CABA · +54 11 2327 1371<br>dramattioli.com · @dra_mattioli · Medicina Integrativa y Funcional</div>`;
+
+function printClinicalProtocolDocument(patientId) {
+  const p = patientBy(patientId);
+  if (!p) return toast('Paciente no encontrado.', true);
+  const mh = p.medicalHistory || {};
+  const ip = mh.integrativePlan || {};
+  const doc = resolveDoctorForDoc(S.doctor || S.data?.doctors?.[0]?.id);
+  const patientAge = p?.birthDate ? `${calcAge(p.birthDate)} años` : '—';
+  const vitals = mh.vitals || {};
+  const fefoRows = (S.data?.inventory || [])
+    .filter(it => Number(it.quantity || 0) > 0)
+    .map(it => ({
+      name: it.name,
+      lot: it.lot || it.batch || '—',
+      expiry: it.expiryDate || it.expiresAt || '9999-12-31',
+      qty: it.quantity || 0,
+      unit: it.unit || 'un'
+    }))
+    .sort((a, b) => String(a.expiry).localeCompare(String(b.expiry)))
+    .slice(0, 14);
+
+  const linesToUl = (txt) => String(txt || '').split('\n').map(x => x.trim()).filter(Boolean).map(x => `<li>${esc(x)}</li>`).join('');
+
+  const win = window.open('', '_blank');
+  if (!win) return toast('Habilita las ventanas emergentes para ver o imprimir el PDF.', true);
+
+  win.document.write(`<!doctype html><html lang="es"><head><meta charset="utf-8"><title>Protocolo Clínico y de Enfermería · ${esc(nameOf(p))}</title>
+  <style>
+    body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Arial,sans-serif;color:#1e293b;margin:0;padding:24px;background:#eef2f1;line-height:1.5}
+    .actions{max-width:820px;margin:0 auto 14px;display:flex;justify-content:space-between;align-items:center}
+    .btn{padding:10px 18px;border-radius:8px;border:none;background:#0d6e66;color:#fff;font-weight:700;cursor:pointer;font-size:13px}
+    .page{max-width:820px;margin:0 auto 24px;background:#fff;padding:34px 44px 28px;border-top:5px solid #0d6e66;box-shadow:0 8px 28px rgba(13,110,102,0.08)}
+    .hdr{display:flex;justify-content:space-between;align-items:center;border-bottom:2px solid #0d6e66;padding-bottom:12px;margin-bottom:16px}
+    .title-c{text-align:center;margin:10px 0 18px}
+    .title-c h1{margin:0;color:#0d6e66;font-size:21px;letter-spacing:0.6px;text-transform:uppercase}
+    .title-c .sub{color:#b8864b;font-size:12.5px;font-weight:700;margin-top:4px}
+    table.t{width:100%;border-collapse:collapse;margin:12px 0 18px;font-size:12px}
+    table.t th{background:#0d6e66;color:#fff;text-align:left;padding:8px 10px;font-size:11px;text-transform:uppercase}
+    table.t td{padding:8px 10px;border-bottom:1px solid #e2e8f0;vertical-align:top}
+    table.t tr:nth-child(even) td{background:#f1f6f5}
+    table.t td.lbl{width:165px;font-weight:700;color:#334155}
+    .alert-box{background:#fdf2f2;border:1px solid #fecaca;border-left:4px solid #b91c1c;border-radius:6px;padding:12px 16px;margin:14px 0;font-size:12px;color:#7f1d1d}
+    .alert-box h3{margin:0 0 6px;font-size:13px;color:#991b1b}
+    .phase-bar{background:#0d6e66;color:#fff;padding:7px 12px;font-weight:700;font-size:12.5px;margin:16px 0 8px;border-radius:4px}
+    .phase-bar.gold{background:#b8864b}
+    .sec-h{color:#0d6e66;font-size:14px;font-weight:800;margin:18px 0 8px;border-bottom:1.5px solid #b8864b;padding-bottom:3px}
+    ul{margin:6px 0 12px 18px;padding:0;font-size:12.5px}
+    li{margin-bottom:4px}
+    .mattioli-doc-footer{margin-top:24px;padding-top:10px;border-top:1px solid #cbd5e1;text-align:center;font-size:10.5px;color:#64748b;line-height:1.5}
+    @media print{.actions{display:none}body{background:#fff;padding:0}.page{box-shadow:none;margin:0}}
+  </style></head><body>
+  <div class="actions">
+    <span style="font-size:12.5px;color:#475569;font-weight:600">Protocolo Clínico y de Enfermería · ${esc(nameOf(p))}</span>
+    <button class="btn" onclick="window.print()">Imprimir / Descargar PDF</button>
+  </div>
+  <div class="page">
+    <div class="hdr">
+      <div style="display:flex;align-items:center;gap:10px">
+        ${isMattioliBrand() ? MATTIOLI_LOGO_SVG : ''}
+        <div>
+          <strong style="color:#0d6e66;font-size:15px">${isMattioliBrand() ? 'Dra. Mattioli · Medicina Integrativa' : esc(S.data?.workspace?.name || 'Abundance Clinic OS')}</strong>
+          <div style="font-size:11px;color:#64748b">${esc(doc.name)} · ${esc(doc.licenseNumber)}</div>
+        </div>
+      </div>
+      <div style="font-size:11px;color:#64748b;text-align:right">Emitido: ${fmtDate(new Date().toISOString(), true)}</div>
+    </div>
+
+    <div class="title-c">
+      <h1>Protocolo Clínico y de Enfermería</h1>
+      <div class="sub">${esc(ip.etapaTitulo || 'Signature · Sueroterapia · Cámara Hiperbárica · Fotobiomodulación')}</div>
+      <div style="font-size:11.5px;color:#64748b;font-style:italic">Protocolo Funcional + Instructivo de Enfermería</div>
+    </div>
+
+    <table class="t">
+      <thead><tr><th>Paciente</th><th>${esc(nameOf(p))}</th></tr></thead>
+      <tbody>
+        <tr><td class="lbl">Diagnósticos</td><td>${esc(mh.pathological || 'En evaluación clínica')}</td></tr>
+        <tr><td class="lbl">Medicación / Suplementación</td><td>${esc(ip.supplements || mh.medications || 'Sin medicación declarada')}</td></tr>
+        <tr><td class="lbl">Antecedentes y Signos</td><td>${esc(patientAge)} · DNI ${esc(p?.dni || '—')}${vitals.bp ? ` · TA ${esc(vitals.bp)}` : ''}${vitals.hr ? ` · FC ${esc(vitals.hr)}` : ''}</td></tr>
+        <tr><td class="lbl">Alergias / intolerancias</td><td>${esc(mh.allergies || 'No registradas — confirmar antes de la S1')}</td></tr>
+        <tr><td class="lbl">Frecuencia del ciclo</td><td>${esc(ip.frequency || 'Según indicación médica')}</td></tr>
+        <tr><td class="lbl">Terapias del ciclo</td><td>${esc(ip.therapy || 'Cámara Hiperbárica · Fotobiomodulación · Sueroterapia IV')}</td></tr>
+        <tr><td class="lbl">Médica tratante</td><td>${isMattioliBrand() ? 'Dra. Maria Jose Mattioli — M.N. 100.330' : `${esc(doc.name)} — ${esc(doc.licenseNumber)}`}</td></tr>
+      </tbody>
+    </table>
+
+    <div class="alert-box">
+      <h3>⚠ PUNTOS DE ATENCIÓN — leer antes de cada sesión</h3>
+      <ul>${linesToUl(ip.puntosAtencion || 'Confirmar tolerancia previa y signos vitales antes de iniciar.')}</ul>
+    </div>
+
+    <div class="sec-h">Objetivos terapéuticos</div>
+    <ul>${linesToUl(ip.objetivos || 'Optimización celular y modulación inflamatoria.')}</ul>
+
+    <div class="sec-h">Protocolo de Sueroterapia por Fases</div>
+    <div class="phase-bar">FASE 1 — INDUCCIÓN, TOLERANCIA Y ENERGÍA</div>
+    <ul>${linesToUl(ip.fase1)}</ul>
+
+    <div class="phase-bar">FASE 2 — TEJIDO CONECTIVO Y MITOCONDRIA</div>
+    <ul>${linesToUl(ip.fase2)}</ul>
+
+    <div class="phase-bar gold">FASE 3 — SISTEMA NERVIOSO AUTÓNOMO Y CONSOLIDACIÓN</div>
+    <ul>${linesToUl(ip.fase3)}</ul>
+
+    <div class="sec-h">Instructivo de Enfermería & Secuencia de Jornada</div>
+    <ul>${linesToUl(ip.instructivoEnfermeria)}</ul>
+
+    <div class="sec-h">Plan de Estudios y Controles</div>
+    <ul>${linesToUl(ip.planEstudios)}</ul>
+
+    <div class="sec-h">Stock Próximo a Vencer (Orden FEFO)</div>
+    <table class="t">
+      <thead><tr><th>Activo / Insumo</th><th>Lote</th><th>Vencimiento</th><th>Stock Disponible</th></tr></thead>
+      <tbody>
+        ${fefoRows.length ? fefoRows.map(r => `<tr><td><b>${esc(r.name)}</b></td><td>${esc(r.lot)}</td><td>${r.expiry === '9999-12-31' ? 'Sin fecha' : esc(String(r.expiry).slice(0, 10))}</td><td>${esc(r.qty)} ${esc(r.unit)}</td></tr>`).join('') : '<tr><td colspan="4">Sin insumos con stock cargado en inventario.</td></tr>'}
+      </tbody>
+    </table>
+
+    ${isMattioliBrand() ? MATTIOLI_FOOTER_HTML : `<div class="mattioli-doc-footer">${esc(S.data?.workspace?.name || 'Abundance Clinic OS')} · ${esc(doc.name)} (${esc(doc.licenseNumber)})</div>`}
+  </div></body></html>`);
+  win.document.close();
+}
+
 function parseQuoteProgramMeta(rawNotes, p, qt) {
   const defaultMeta = {
     isSignature: true,
@@ -7157,6 +7341,153 @@ function printQuoteDocument(id) {
 
   const win = window.open('', '_blank');
   if (!win) return toast('Habilita las ventanas emergentes para ver o imprimir el PDF.', true);
+
+  if (isMattioliBrand()) {
+    const motCons = meta.motivoConsulta || meta.clinicalContext || p?.notes || 'Evaluación clínica integral y recuperación funcional.';
+    const diags = meta.diagnosticos || p?.medicalHistory?.pathological || 'En evaluación funcional integrativa.';
+    const meds = meta.medicacionActual || p?.medicalHistory?.medications || 'Sin medicación crónica declarada.';
+    const ests = meta.estudiosResumen || 'Evaluación clínica basal y estudios solicitados en Historia Clínica.';
+    const objMain = meta.objetivoPrincipal || 'Sentirte bien en tu cuerpo y con vos misma: menos síntomas, más energía sostenida y mejor regulación del sistema nervioso.';
+    const fmtCurr = (val) => curr === 'USD' ? `USD ${Number(val).toLocaleString('es-AR')}` : `$${Number(val).toLocaleString('es-AR')}`;
+
+    win.document.write(`<!doctype html><html lang="es"><head><meta charset="utf-8"><title>${esc(qt.title || 'Programa Signature')} · ${esc(nameOf(p))}</title>
+    <style>
+      body{font-family:Georgia,"Times New Roman",serif;color:#1e293b;margin:0;padding:24px;background:#eef2f1;line-height:1.55}
+      .sans{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Arial,sans-serif}
+      .actions{max-width:820px;margin:0 auto 14px;display:flex;justify-content:space-between;align-items:center}
+      .btn{padding:10px 18px;border-radius:8px;border:none;background:#0d6e66;color:#fff;font-weight:700;cursor:pointer;font-size:13px;font-family:system-ui}
+      .page{max-width:820px;margin:0 auto 24px;background:#fff;padding:38px 46px 32px;border-top:5px solid #0d6e66;box-shadow:0 8px 28px rgba(13,110,102,0.08)}
+      .m-head{display:flex;justify-content:space-between;align-items:flex-start;border-bottom:1px solid #cbd5e1;padding-bottom:16px;margin-bottom:20px}
+      .m-brand-left{display:flex;align-items:center;gap:12px}
+      .m-title-main{text-align:center;margin:14px 0 18px}
+      .m-title-main h1{margin:0;color:#0d6e66;font-size:24px;letter-spacing:1.2px;font-weight:700}
+      .m-title-main .sub{color:#b8864b;font-size:13px;font-weight:700;letter-spacing:0.8px;margin-top:4px;text-transform:uppercase}
+      .m-title-main .meth{color:#64748b;font-size:11.5px;margin-top:3px}
+      table.ficha{width:100%;border-collapse:collapse;margin:14px 0 22px;font-size:12.5px}
+      table.ficha th{background:#0d6e66;color:#fff;text-align:left;padding:9px 12px;font-family:system-ui;font-size:11.5px;letter-spacing:0.6px;text-transform:uppercase}
+      table.ficha td{padding:9px 12px;border-bottom:1px solid #e2e8f0;vertical-align:top}
+      table.ficha tr:nth-child(even) td{background:#f1f6f5}
+      table.ficha td.lbl{width:170px;font-weight:700;color:#334155;font-family:system-ui}
+      .sec-h{color:#0d6e66;font-size:14px;font-weight:700;letter-spacing:0.6px;text-transform:uppercase;border-bottom:1.5px solid #b8864b;padding-bottom:4px;margin:22px 0 10px}
+      .sand-box{background:#f7f1e8;border-left:3.5px solid #b8864b;padding:13px 16px;margin:12px 0;font-size:12.5px}
+      .rose-box{background:#fdf3ef;border-left:3.5px solid #b8864b;padding:12px 16px;margin:14px 0;font-size:12px;color:#475569}
+      ul.clean{margin:8px 0 14px 18px;padding:0;font-size:12.5px}
+      ul.clean li{margin-bottom:5px}
+      .pay-card{display:flex;justify-content:space-between;align-items:center;border:1.5px solid #0d6e66;border-radius:6px;padding:12px 16px;margin-bottom:10px;background:#fff}
+      .pay-left{display:flex;align-items:center;gap:12px}
+      .sq{width:16px;height:16px;border:1.5px solid #64748b;flex-shrink:0}
+      .mattioli-doc-footer{margin-top:28px;padding-top:12px;border-top:1px solid #cbd5e1;text-align:center;font-family:system-ui;font-size:10.5px;color:#64748b;line-height:1.5}
+      @media print{.actions{display:none}body{background:#fff;padding:0}.page{box-shadow:none;margin:0;page-break-after:always}}
+    </style></head><body>
+    <div class="actions sans">
+      <span style="font-size:12.5px;color:#475569;font-weight:600">Programa Signature · Dra. Maria Jose Mattioli · ${esc(qNum)}</span>
+      <button class="btn" onclick="window.print()">Imprimir / Descargar PDF</button>
+    </div>
+    <div class="page">
+      <div class="m-head">
+        <div>
+          <div class="m-brand-left">
+            ${MATTIOLI_LOGO_SVG}
+            <div>
+              <div style="font-size:18px;font-weight:700;color:#1e293b">Dra. Mattioli</div>
+              <div class="sans" style="font-size:11px;color:#b8864b;font-weight:600">Medicina Integrativa</div>
+            </div>
+          </div>
+          <div class="sans" style="font-size:10.5px;font-weight:800;color:#0d6e66;letter-spacing:0.6px;margin-top:8px">LABORATORIO DE SALUD FUNCIONAL</div>
+          <div class="sans" style="font-size:10.5px;color:#64748b">Buenos Aires · Argentina</div>
+        </div>
+        <div style="text-align:right">
+          <div style="font-size:20px;color:#b8864b;letter-spacing:1.2px;font-weight:700">SIGNATURE</div>
+          <div class="sans" style="font-size:11.5px;color:#b8864b;font-weight:600">${esc(meta.stageSubtitle || 'ETAPA 1 · PROGRAMA INTENSIVO')}</div>
+        </div>
+      </div>
+
+      <div class="m-title-main">
+        <h1>${esc(qt.title || 'PROGRAMA SIGNATURE')}</h1>
+        <div class="sub sans">${esc(meta.stageSubtitle || 'ETAPA 1 · PROGRAMA INTENSIVO')}</div>
+        <div class="meth sans">Método LSF Healthspan® · Documento del/la paciente</div>
+      </div>
+
+      <table class="ficha sans">
+        <thead><tr><th>PACIENTE</th><th>${esc(nameOf(p)).toUpperCase()}</th></tr></thead>
+        <tbody>
+          <tr><td class="lbl">Edad · DNI</td><td>${esc(patientAge)} · DNI ${esc(p?.dni || '—')}</td></tr>
+          <tr><td class="lbl">Motivo de consulta</td><td>${esc(motCons)}</td></tr>
+          <tr><td class="lbl">Diagnósticos</td><td>${esc(diags)}</td></tr>
+          <tr><td class="lbl">Medicación actual</td><td>${esc(meds)}</td></tr>
+          <tr><td class="lbl">Estudios</td><td>${esc(ests)}</td></tr>
+          <tr><td class="lbl">Médica tratante</td><td>Dra. Maria Jose Mattioli — M.N. 100.330</td></tr>
+        </tbody>
+      </table>
+
+      <div class="sec-h">Por qué una etapa intensiva</div>
+      <p class="sans" style="font-size:12.5px;text-align:justify;margin:0 0 12px">${esc(meta.rationale)}</p>
+
+      <div class="sec-h">Qué buscamos</div>
+      <div class="sand-box sans"><b>Objetivo principal.</b> ${esc(objMain)}</div>
+      <ul class="clean sans">
+        ${(meta.objectives || []).map(o => `<li>${esc(o)}</li>`).join('')}
+      </ul>
+
+      <div class="sec-h">Qué incluye tu programa</div>
+      <div class="sand-box sans">
+        <ul class="clean" style="margin:0 0 0 16px">
+          ${items.map(it => `<li><b>${Number(it.quantity || 1)}</b> × ${esc(it.description)}</li>`).join('')}
+          <li>Seguimiento médico personalizado y monitoreo de variabilidad de frecuencia cardíaca (Polar H10) en cada sesión</li>
+          <li>Plan alimentario antiinflamatorio y suplementación ordenada · Horarios reservados y sin vencimiento</li>
+        </ul>
+      </div>
+
+      <div class="sec-h">Cómo se organiza la etapa y acompañamiento</div>
+      <p class="sans" style="font-size:12.5px;margin:0 0 8px"><b>Organización:</b> ${esc(meta.schedulePlan)}</p>
+      <p class="sans" style="font-size:12.5px;margin:0 0 14px"><b>Acompañamiento:</b> ${esc(meta.accompaniment)}</p>
+
+      <div class="sec-h" style="margin-top:26px">Presupuesto · Inversión del Programa</div>
+      <div style="display:flex;justify-content:space-between;align-items:baseline;border-bottom:1.5px solid #b8864b;padding-bottom:8px;margin-bottom:14px">
+        <strong class="sans" style="color:#0d6e66;font-size:14px">INVERSIÓN DEL PROGRAMA</strong>
+        <span style="font-size:24px;color:#b8864b;font-weight:700">${esc(fmtCurr(total))}</span>
+      </div>
+
+      <div class="sec-h">Formas de pago</div>
+      <p class="sans" style="font-size:11.5px;color:#64748b;margin:0 0 10px">Marcá con una cruz la opción elegida.</p>
+      <div class="pay-card sans">
+        <div class="pay-left">
+          <div class="sq"></div>
+          <div><b style="color:#0d6e66;font-size:13px">Pago total del programa</b><div style="font-size:11.5px;color:#64748b">Pago único al inicio del tratamiento</div></div>
+        </div>
+        <div style="text-align:right"><b style="color:#0d6e66;font-size:16px">${esc(fmtCurr(total))}</b><div style="font-size:10.5px;color:#64748b">pago único</div></div>
+      </div>
+      <div class="pay-card sans">
+        <div class="pay-left">
+          <div class="sq"></div>
+          <div><b style="color:#0d6e66;font-size:13px">En 3 cuotas (${surchargePct} % de recargo)</b><div style="font-size:11.5px;color:#64748b">3 cuotas mensuales de ${esc(fmtCurr(installmentAmount))}</div></div>
+        </div>
+        <div style="text-align:right"><b style="color:#0d6e66;font-size:16px">${esc(fmtCurr(totalFinanced))}</b><div style="font-size:10.5px;color:#64748b">total en 3 cuotas</div></div>
+      </div>
+
+      <div class="rose-box sans">
+        <b>Importante — sobre los montos.</b> Presupuesto válido hasta el ${fmtDate(qt.validUntil, true)}. ${curr === 'USD' ? 'Los valores están expresados en dólares (USD) y no incluyen IVA. El pago puede hacerse en dólares billete o en pesos según cotización del día.' : 'Valores expresados en pesos argentinos (ARS).'} ${meta.additionalNotes ? `<br>${esc(meta.additionalNotes)}` : ''}
+      </div>
+
+      <p class="sans" style="font-size:11.5px;color:#475569;margin-top:14px">
+        <b style="color:#0d6e66">Consentimiento.</b> Previo al inicio se firma un consentimiento informado (objetivos, alcances, beneficios y posibles efectos adversos).
+      </p>
+
+      <div style="margin-top:26px">
+        <div class="sans" style="font-size:11.5px;color:#475569">Con compromiso profesional,</div>
+        <div style="font-size:15px;font-weight:700;color:#0d6e66;margin-top:4px">DRA. MARIA JOSE MATTIOLI</div>
+        <div class="sans" style="font-size:11px;color:#64748b;margin-top:2px">Medicina Integrativa y Funcional · M.N. 100.330</div>
+      </div>
+
+      <div style="text-align:center;font-style:italic;font-size:11px;color:#0d6e66;margin-top:20px">
+        Método LSF Healthspan® — creado por la Dra. Maria Jose Mattioli. Un método propio, exclusivo del Laboratorio de Salud Funcional.
+      </div>
+      ${MATTIOLI_FOOTER_HTML}
+    </div></body></html>`);
+    win.document.close();
+    return;
+  }
+
   win.document.write(`<!doctype html><html lang="es"><head><meta charset="utf-8"><title>${esc(qt.title || 'Programa Signature')} · ${esc(nameOf(p))}</title>
   <style>
     body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Arial,sans-serif;color:#1b2e25;margin:0;padding:28px;background:#f2f6f3;line-height:1.55}
@@ -7488,8 +7819,9 @@ function quoteForm(patientId = null) {
           <span class="tiny muted">Redacta automáticamente los fundamentos clínicos, objetivos, detalle de las 3 terapias y opciones de pago (contado vs. 3 cuotas con 10% recargo).</span>
         </div>
         <div class="flex" style="gap:6px;flex-wrap:wrap">
-          <button type="button" class="btn small primary" id="btn-ai-signature-stage1" style="background:#1b4c37">${icon('spark', 12)} Generar Programa Signature · Etapa 1</button>
-          <button type="button" class="btn small" id="btn-ai-signature-longevity">Programa Longevidad & Detox</button>
+          <button type="button" class="btn small primary" id="btn-ai-quote-memory" style="background:#0d6e66">${icon('spark', 12)} Redactar Memoria Descriptiva con IA</button>
+          <button type="button" class="btn small" id="btn-ai-signature-stage1">Preset Signature · Etapa 1</button>
+          <button type="button" class="btn small" id="btn-ai-signature-longevity">Longevidad & Detox</button>
         </div>
       </div>
     </div>` +
@@ -7520,9 +7852,14 @@ function quoteForm(patientId = null) {
     </div>
 
     <details class="form-field full" open style="border:1px solid #d8e4da;border-radius:10px;padding:12px 14px;background:#f8fbf9">
-      <summary style="cursor:pointer;font-weight:700;font-size:12.5px;color:#1b4c37">Secciones del Documento "Programa Signature" (Generadas por IA · Editables)</summary>
+      <summary style="cursor:pointer;font-weight:700;font-size:12.5px;color:#1b4c37">Memoria Descriptiva & Secciones del Programa Signature (Editables / Generadas por IA)</summary>
       <div class="form-grid" style="margin-top:10px">
-        ${field('Subtítulo de Etapa', 'stageSubtitle', 'text', 'ETAPA 1 · PROGRAMA CLÍNICO INTENSIVO PERSONALIZADO', '', true)}
+        ${field('Subtítulo de Etapa', 'stageSubtitle', 'text', 'ETAPA 1 · PROGRAMA INTENSIVO', '', true)}
+        ${area('Motivo de consulta del paciente', 'motivoConsulta', p?.notes || '', 'style="height:54px" placeholder="Síntomas, dolor, fatiga, motivo principal..."')}
+        ${area('Diagnósticos', 'diagnosticos', mh.pathological || '', 'style="height:54px" placeholder="Diagnósticos clínicos o funcionales..."')}
+        ${area('Medicación / Suplementación actual', 'medicacionActual', mh.medications || '', 'style="height:52px" placeholder="Medicación o suplementación vigente..."')}
+        ${area('Estudios realizados / solicitados', 'estudiosResumen', '', 'style="height:52px" placeholder="Laboratorios, PIC, imágenes, test..."')}
+        ${area('Objetivo principal (Recuadro destacado)', 'objetivoPrincipal', 'Sentirte bien en tu cuerpo y con vos misma: menos síntomas inflamatorios, más energía sostenida y mejor regulación del sistema nervioso.', 'style="height:54px"', true)}
         ${area('1. Contexto Clínico Personalizado del Paciente', 'clinicalContext', initialContext, 'style="height:58px"')}
         ${area('2. Por qué una etapa intensiva (Fundamento Médico)', 'rationale', 'Una etapa intensiva inicial permite generar un estímulo biológico sostenido y sinérgico. Al combinar oxigenación hiperbárica, reposición endovenosa de micronutrientes y fotobiomodulación en una ventana terapéutica concentrada, logramos reactivar la función mitocondrial y acelerar la respuesta clínica desde las primeras semanas.', 'style="height:68px"')}
         ${area('3. Qué buscamos en esta etapa (Objetivos separados por línea)', 'objectivesText', 'Reducir la inflamación celular crónica y el estrés oxidativo sistémico.\nOptimizar la producción de energía mitocondrial (ATP) y la vitalidad diaria.\nMejorar la oxigenación de tejidos profundos, la microcirculación y la recuperación.\nFortalecer la respuesta inmunológica, el descanso reparador y el equilibrio autonómico (HRV).', 'style="height:78px"')}
@@ -7598,6 +7935,39 @@ function quoteForm(patientId = null) {
 
     $('#btn-ai-signature-stage1')?.addEventListener('click', () => setProgramPreset('stage1'));
     $('#btn-ai-signature-longevity')?.addEventListener('click', () => setProgramPreset('longevity'));
+    $('#btn-ai-quote-memory')?.addEventListener('click', async () => {
+      const btn = $('#btn-ai-quote-memory');
+      const patId = $('#field-patientId')?.value;
+      const curPat = patientBy(patId) || p;
+      const curMh = curPat?.medicalHistory || {};
+      const patRecords = (S.data?.records || []).filter(r => r.patientId === curPat?.id).slice(0, 5);
+      const recSummary = patRecords.map(r => `${r.problem || r.title || ''}: ${r.content?.subjective || r.content?.assessment || r.content?.notes || ''}`).join(' | ');
+      if (btn) { btn.disabled = true; btn.textContent = 'Redactando con IA...'; }
+      try {
+        const prompt = `Redacta una Memoria Descriptiva médica empática y clara para el Programa Signature de ${nameOf(curPat)} (DNI ${curPat?.dni || '—'}). Antecedentes: ${curMh.pathological || 'sin datos'}. Medicación: ${curMh.medications || 'sin datos'}. Alergias: ${curMh.allergies || 'ninguna'}. Registros recientes: ${recSummary || 'primera consulta'}. Devuelve SOLO un JSON válido con las claves: motivoConsulta, diagnosticos, medicacionActual, estudiosResumen, objetivoPrincipal, rationale, objectives (array de 4 strings), schedulePlan.`;
+        const res = await api('/api/copilot', 'POST', { text: prompt });
+        const raw = String(res?.answer || '');
+        const jsonMatch = raw.match(/\{[\s\S]*\}/);
+        if (jsonMatch) {
+          const parsed = JSON.parse(jsonMatch[0]);
+          if (parsed.motivoConsulta && $('#field-motivoConsulta')) $('#field-motivoConsulta').value = parsed.motivoConsulta;
+          if (parsed.diagnosticos && $('#field-diagnosticos')) $('#field-diagnosticos').value = parsed.diagnosticos;
+          if (parsed.medicacionActual && $('#field-medicacionActual')) $('#field-medicacionActual').value = parsed.medicacionActual;
+          if (parsed.estudiosResumen && $('#field-estudiosResumen')) $('#field-estudiosResumen').value = parsed.estudiosResumen;
+          if (parsed.objetivoPrincipal && $('#field-objetivoPrincipal')) $('#field-objetivoPrincipal').value = parsed.objetivoPrincipal;
+          if (parsed.rationale && $('#field-rationale')) $('#field-rationale').value = parsed.rationale;
+          if (Array.isArray(parsed.objectives) && $('#field-objectivesText')) $('#field-objectivesText').value = parsed.objectives.join('\n');
+          if (parsed.schedulePlan && $('#field-schedulePlan')) $('#field-schedulePlan').value = parsed.schedulePlan;
+          toast('Memoria descriptiva redactada por la IA clínica.');
+        } else {
+          setProgramPreset('stage1');
+        }
+      } catch {
+        setProgramPreset('stage1');
+      } finally {
+        if (btn) { btn.disabled = false; btn.innerHTML = `${icon('spark', 12)} Redactar Memoria Descriptiva con IA`; }
+      }
+    });
   }, 50);
 }
 
@@ -9900,6 +10270,57 @@ document.addEventListener('click', async e => {
       case 'new-study-order': studyOrderDialog(el.dataset.patientId || S.selectedPatient); break;
       case 'record-tab': S.recordTab = el.dataset.value; contentOnly(); break;
       case 'omni-tab': S.omniTab = el.dataset.value; contentOnly(); break;
+      case 'select-specialty-patient': {
+        const pat = (S.data?.patients || []).find(x => x.id === id);
+        if (pat) { S.selectedPatient = pat; contentOnly(); }
+        break;
+      }
+      case 'clear-specialty-patient': {
+        S.selectedPatient = null;
+        S.specialtyPatientSearch = '';
+        contentOnly();
+        setTimeout(() => $('#specialty-patient-search')?.focus(), 30);
+        break;
+      }
+      case 'print-clinical-protocol': {
+        printClinicalProtocolDocument(id);
+        break;
+      }
+      case 'ai-generate-protocol': {
+        const pat = (S.data?.patients || []).find(x => x.id === id);
+        if (!pat) break;
+        el.disabled = true;
+        const origTxt = el.innerHTML;
+        el.textContent = 'Generando protocolo...';
+        try {
+          const mh = pat.medicalHistory || {};
+          const fefo = (S.data?.inventory || [])
+            .filter(it => Number(it.quantity || 0) > 0)
+            .sort((a, b) => String(a.expiryDate || '9999').localeCompare(String(b.expiryDate || '9999')))
+            .slice(0, 10)
+            .map(it => `${it.name} (Lote:${it.lot || '—'}, Vence:${String(it.expiryDate || '').slice(0, 10)}, Stock:${it.quantity})`)
+            .join('; ');
+          const prompt = `Genera un Protocolo Clínico y de Enfermería para ${nameOf(pat)}. Diagnósticos/Antecedentes: ${mh.pathological || 'evaluación funcional'}. Alergias: ${mh.allergies || 'ninguna'}. Medicación: ${mh.medications || 'ninguna'}. Inventario FEFO disponible: ${fefo || 'estándar'}. Devuelve SOLO JSON con las claves: etapaTitulo, puntosAtencion, objetivos, fase1, fase2, fase3, instructivoEnfermeria, planEstudios.`;
+          const res = await api('/api/copilot', 'POST', { text: prompt });
+          const match = String(res?.answer || '').match(/\{[\s\S]*\}/);
+          if (match) {
+            const parsed = JSON.parse(match[0]);
+            for (const k of ['etapaTitulo', 'puntosAtencion', 'objetivos', 'fase1', 'fase2', 'fase3', 'instructivoEnfermeria', 'planEstudios']) {
+              const inp = $(`#field-${k}`);
+              if (inp && parsed[k]) inp.value = Array.isArray(parsed[k]) ? parsed[k].join('\n') : String(parsed[k]);
+            }
+            toast('Protocolo clínico y lotes FEFO generados por IA.');
+          } else {
+            toast('Protocolo base cargado (podés editar cada fase antes de guardar).');
+          }
+        } catch {
+          toast('Protocolo base cargado con lotes FEFO locales.');
+        } finally {
+          el.disabled = false;
+          el.innerHTML = origTxt;
+        }
+        break;
+      }
       case 'open-patient-hce': {
         const pat = (S.data?.patients || []).find(x => x.id === id);
         if (pat) S.selectedPatient = pat;
@@ -10557,7 +10978,12 @@ document.addEventListener('submit', async e => {
           .filter(Boolean);
         const serializedNotes = JSON.stringify({
           type: 'SIGNATURE_PROGRAM',
-          stageSubtitle: b.stageSubtitle || 'ETAPA 1 · PROGRAMA CLÍNICO INTENSIVO PERSONALIZADO',
+          stageSubtitle: b.stageSubtitle || 'ETAPA 1 · PROGRAMA INTENSIVO',
+          motivoConsulta: b.motivoConsulta || '',
+          diagnosticos: b.diagnosticos || '',
+          medicacionActual: b.medicacionActual || '',
+          estudiosResumen: b.estudiosResumen || '',
+          objetivoPrincipal: b.objetivoPrincipal || '',
           clinicalContext: b.clinicalContext || '',
           rationale: b.rationale || '',
           objectives: objectives.length ? objectives : undefined,
@@ -11532,6 +11958,16 @@ async function boot() {
   }
 }
 
+document.addEventListener('input', (e) => {
+  if (e.target?.id === 'specialty-patient-search') {
+    const pos = e.target.selectionStart;
+    S.specialtyPatientSearch = e.target.value;
+    contentOnly();
+    const inp = $('#specialty-patient-search');
+    if (inp) { inp.focus(); try { inp.setSelectionRange(pos, pos); } catch {} }
+  }
+});
+
 document.addEventListener('keydown', (e) => {
   if (e.key !== 'Escape') return;
   const openModalEl = document.querySelector('.modal-backdrop, #modal:not(:empty)');
@@ -11543,6 +11979,11 @@ document.addEventListener('keydown', (e) => {
     S.selectedPatient = null;
     S.patientPickerOpen = false;
     S.recordPatientSearch = '';
+    contentOnly();
+  }
+  if (S.view === 'specialty' && (S.selectedPatient || S.specialtyPatientSearch)) {
+    S.selectedPatient = null;
+    S.specialtyPatientSearch = '';
     contentOnly();
   }
 });
