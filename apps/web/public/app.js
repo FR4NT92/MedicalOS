@@ -2599,7 +2599,8 @@ function loginPage(error = '') {
 }
 
 function navItem(key, ic, count = '') {
-  return `<a href="${paths[key]}" data-nav="${key}" class="nav-item ${S.view === key ? 'active' : ''}" ${S.view === key ? 'aria-current="page"' : ''}>${icon(ic, 17)}<span>${titles[key]}</span>${count !== '' ? `<span class="nav-number">${count}</span>` : ''}</a>`;
+  const label = key === 'specialty' ? specialtyNavLabel() : titles[key];
+  return `<a href="${paths[key]}" data-nav="${key}" class="nav-item ${S.view === key ? 'active' : ''}" ${S.view === key ? 'aria-current="page"' : ''}>${icon(ic, 17)}<span>${esc(label)}</span>${count !== '' ? `<span class="nav-number">${count}</span>` : ''}</a>`;
 }
 
 function specialtyNavLabel() {
@@ -2634,7 +2635,7 @@ function shell() {
                   ${navItem('schedule', 'calendar', activeDay().length)}
                   ${navItem('patients', 'users')}
                   ${navItem('records', 'file')}
-                  <button class="nav-item ${S.view === 'specialty' ? 'active' : ''}" data-nav="specialty">${icon('activity', 17)}<span>${esc(specialtyNavLabel())}</span></button>
+                  ${navItem('specialty', 'activity')}
                 </div>
                 <div class="nav-section">
                   <div class="nav-group">Gestión & Conexiones</div>
@@ -2660,7 +2661,7 @@ function shell() {
               ${navItem('schedule', 'calendar', activeDay().length)}
               ${navItem('patients', 'users')}
               ${navItem('records', 'file')}
-              <button class="nav-item ${S.view === 'specialty' ? 'active' : ''}" data-nav="specialty">${icon('activity', 17)}<span>${esc(specialtyNavLabel())}</span></button>
+              ${navItem('specialty', 'activity')}
             </div>
 
             ${(hasFeature('hospitalDay') || hasFeature('pipeline')) ? `
