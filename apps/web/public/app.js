@@ -147,8 +147,8 @@ const CLINIC_PROFILES = {
     description: 'Antropometría, planes alimentarios, mediciones desde el Portal y seguimiento metabólico.',
     features: { home: true, schedule: true, patients: true, records: true, hospitalDay: false, pipeline: true, inventory: false, billing: true, staff: true, analytics: true, integrations: true, settings: true },
     templates: [
-      { key: 'omnia_consult', label: 'Consulta Omnia (1ra Vez)', icon: 'file' },
-      { key: 'omnia_evol', label: 'Evolución Omnia (Control)', icon: 'activity' },
+      { key: 'omnia_consult', label: 'Consulta Inicial (1ra Vez)', icon: 'file' },
+      { key: 'omnia_evol', label: 'Evolución de Control', icon: 'activity' },
       { key: 'anthropometry', label: 'Antropometría / Composición', icon: 'activity' },
       { key: 'mealplan', label: 'Plan Alimentario & Hábitos', icon: 'file' },
       { key: 'nutricontrol', label: 'Control Nutricional', icon: 'plus' },
@@ -163,8 +163,8 @@ const CLINIC_PROFILES = {
     description: 'Suite completa: Terapias Ambulatorias (Sillones/Cámara), Sueroterapia, Inventario y HCE.',
     features: { home: true, schedule: true, patients: true, records: true, hospitalDay: true, pipeline: true, inventory: true, billing: true, staff: true, analytics: true, integrations: true, settings: true },
     templates: [
-      { key: 'omnia_consult', label: 'Consulta Omnia (1ra Vez)', icon: 'file' },
-      { key: 'omnia_evol', label: 'Evolución Omnia (Control)', icon: 'activity' },
+      { key: 'omnia_consult', label: 'Consulta Inicial (1ra Vez)', icon: 'file' },
+      { key: 'omnia_evol', label: 'Evolución de Control', icon: 'activity' },
       { key: 'chamber', label: 'Cámara Hiperbárica', icon: 'activity' },
       { key: 'iv', label: 'Sueroterapia', icon: 'plus' },
       { key: 'light', label: 'Fotobiomodulación', icon: 'sun' },
@@ -582,10 +582,10 @@ async function supabaseApi(path, method = 'GET', body = null, headers = {}) {
         throw Error('Para conectar ARCA debes ingresar el CUIT emisor y Punto de Venta.');
       }
       if (integId === 'highlevel' && (!configObj.locationId || !configObj.apiKey)) {
-        throw Error('Para conectar GoHighLevel debes ingresar Location ID y API Key.');
+        throw Error('Para conectar el Conector CRM debes ingresar Location ID y API Key.');
       }
       if (integId === 'highlevel' && String(configObj.locationId).includes('@')) {
-        throw Error('El Location ID de GoHighLevel no es un email (es el ID alfanumérico de la subcuenta, ej: J5dV7pqLFfvJCinLYN3w).');
+        throw Error('El Location ID del CRM no es un email (es el ID alfanumérico de la subcuenta, ej: J5dV7pqLFfvJCinLYN3w).');
       }
       if (integId === 'whatsapp' && (!configObj.phoneNumberId || !configObj.token)) {
         throw Error('Para conectar WhatsApp Business API debes ingresar Phone Number ID y Token.');
@@ -616,7 +616,7 @@ async function supabaseApi(path, method = 'GET', body = null, headers = {}) {
       });
     } else {
       const defaults = {
-        highlevel: { name: 'GoHighLevel', category: 'CRM y Pipelines', initials: 'HL', description: 'Sincronización bidireccional de pacientes, oportunidades en embudos y turnos.' },
+        highlevel: { name: 'Conector CRM & Automatización', category: 'CRM y Pipelines', initials: 'CR', description: 'Sincronización bidireccional de pacientes, oportunidades en embudos y turnos.' },
         whatsapp: { name: 'WhatsApp Business API', category: 'Mensajería y Notificaciones', initials: 'WA', description: 'Envío automático de confirmaciones de turno, recordatorios y recetarios PDF.' },
         mercadopago: { name: 'Mercado Pago', category: 'Pasarela de Pagos', initials: 'MP', description: 'Cobro de consultas y señas con links de pago y conciliación automática.' },
         arca: { name: 'ARCA (ex AFIP)', category: 'Facturación Electrónica', initials: 'AR', description: 'Emisión oficial de Facturas A, B y C con CAE y código QR RG 4291.' },
@@ -673,7 +673,7 @@ async function supabaseApi(path, method = 'GET', body = null, headers = {}) {
     const cfg = typeof item.config === 'string' ? JSON.parse(item.config || '{}') : (item.config || {});
     if (integId === 'arca' && (!cfg.cuit || !cfg.puntoVenta)) throw Error('Faltan CUIT emisor y Punto de Venta de ARCA.');
     if (integId === 'highlevel') {
-      if (!cfg.locationId || !cfg.apiKey) throw Error('Faltan Location ID y API Key de GoHighLevel.');
+      if (!cfg.locationId || !cfg.apiKey) throw Error('Faltan Location ID y API Key del Conector CRM.');
       const tRes = await fetch(`${SUPABASE_CONFIG.url}/functions/v1/ghl-outbound`, {
         method: 'POST',
         headers: {
@@ -685,7 +685,7 @@ async function supabaseApi(path, method = 'GET', body = null, headers = {}) {
       });
       const tData = await tRes.json().catch(() => ({}));
       if (!tRes.ok || !tData.ok) {
-        throw Error(tData.error || 'Error validando credenciales contra GoHighLevel API.');
+        throw Error(tData.error || 'Error validando credenciales contra la API del CRM.');
       }
       return tData;
     }
@@ -708,7 +708,7 @@ async function supabaseApi(path, method = 'GET', body = null, headers = {}) {
     });
     const sData = await sRes.json().catch(() => ({}));
     if (!sRes.ok || !sData.ok) {
-      throw Error(sData.error || sData.message || 'No se pudo sincronizar el calendario de GoHighLevel.');
+      throw Error(sData.error || sData.message || 'No se pudo sincronizar el calendario del CRM.');
     }
     return sData;
   }
@@ -5858,7 +5858,7 @@ function adminView() {
           <td>${w.status === 'PAUSED' ? '<span class="badge amber"><i class="dot"></i> Pausada</span>' : '<span class="badge green"><i class="dot online"></i> Operativa</span>'}</td>
           <td>
             <div class="flex" style="gap:6px;flex-wrap:wrap">
-              <button class="btn small primary" data-action="manage-clinic" data-id="${w.id}" data-name="${esc(w.name)}" title="Ingresar a configurar integraciones y GHL para esta clínica">
+              <button class="btn small primary" data-action="manage-clinic" data-id="${w.id}" data-name="${esc(w.name)}" title="Ingresar a configurar integraciones y CRM para esta clínica">
                 ${icon('settings', 13)} Gestionar
               </button>
               <button class="btn small" data-action="config-ws-profile" data-id="${w.id}" title="Cambiar área médica e interfaz activa">
@@ -6732,11 +6732,11 @@ function recordForm(amendmentId = null) {
             if (desc) addSupplyRow(desc.id, 1);
           }
         } else if (t === 'omnia_consult') {
-          if (problemInput) problemInput.value = 'Consulta Omnia · Primera Vez';
+          if (problemInput) problemInput.value = 'Consulta Inicial · Primera Vez';
           if (specialtyInput) specialtyInput.value = getClinicProfile().defaultSpecialty || 'Medicina Integrativa';
           if (editor) {
             editor.innerHTML = `
-              <p><b>CONSULTA MÉDICA INICIAL (ESTRUCTURA OMNIA)</b></p>
+              <p><b>CONSULTA MÉDICA INICIAL INTEGRAL</b></p>
               <p><b>1. Motivo de Consulta:</b> ___</p>
               <p><b>2. Antecedentes Relevantes y Alergias:</b> ___</p>
               <p><b>3. Hábitos y Estilo de Vida:</b> Sueño: ___ hs · Estrés: ___ · Alimentación: ___ · Actividad física: ___ · Tránsito intestinal: ___</p>
@@ -6747,11 +6747,11 @@ function recordForm(amendmentId = null) {
             `;
           }
         } else if (t === 'omnia_evol') {
-          if (problemInput) problemInput.value = 'Evolución Omnia · Control';
+          if (problemInput) problemInput.value = 'Evolución de Control Clínico';
           if (specialtyInput) specialtyInput.value = getClinicProfile().defaultSpecialty || 'Medicina Integrativa';
           if (editor) {
             editor.innerHTML = `
-              <p><b>EVOLUCIÓN DE CONTROL (ESTRUCTURA OMNIA)</b></p>
+              <p><b>EVOLUCIÓN DE CONTROL CLÍNICO</b></p>
               <p><b>1. Adherencia al Plan y Tolerancia:</b> ___</p>
               <p><b>2. Evolución de Síntomas:</b> ___</p>
               <p><b>3. Revisión de Estudios / Laboratorio / Parámetros:</b> ___</p>
@@ -8906,17 +8906,17 @@ function configIntegrationDialog(id) {
     const wsId = encodeURIComponent(S.supportMode?.id || S.session?.user?.workspaceId || 'clinic-central');
     const inboundWebhookUrl = `${SUPABASE_CONFIG.url}/functions/v1/ghl-webhook?ws=${wsId}`;
     fields = `<div style="grid-column:span 2;background:var(--surface-alt);border:1px solid var(--border);border-radius:10px;padding:12px 14px;margin-bottom:4px">
-      <div style="font-size:12px;font-weight:700;color:var(--text);margin-bottom:4px">Webhook Entrante para GoHighLevel (Inbound Link)</div>
-      <div style="font-size:11.5px;color:var(--text-muted);margin-bottom:8px;line-height:1.4">Copiá este enlace y pegalo en una acción <b>Webhook (POST)</b> dentro de tus Workflows de GHL para recibir <b>leads, mensajes de WhatsApp, turnos agendados y cancelaciones</b> en tiempo real.</div>
+      <div style="font-size:12px;font-weight:700;color:var(--text);margin-bottom:4px">Webhook Entrante para Conector CRM (Inbound Link)</div>
+      <div style="font-size:11.5px;color:var(--text-muted);margin-bottom:8px;line-height:1.4">Copiá este enlace y pegalo en una acción <b>Webhook (POST)</b> dentro de tus automatizaciones de CRM para recibir <b>leads, mensajes de WhatsApp, turnos agendados y cancelaciones</b> en tiempo real.</div>
       <div style="display:flex;gap:8px;align-items:center">
         <input class="field-input" type="text" readonly value="${esc(inboundWebhookUrl)}" style="font-family:monospace;font-size:11.5px;background:var(--bg);flex:1" onclick="this.select()" />
         <button type="button" class="btn btn-sm btn-secondary" onclick="navigator.clipboard?.writeText('${esc(inboundWebhookUrl)}'); toast('Link de Webhook copiado','success')">Copiar</button>
       </div>
     </div>` +
-      field('Location ID (Subcuenta GHL) *', 'locationId', 'text', cfg.locationId || '', 'required autocomplete="off" data-lpignore="true" placeholder="Ej. J5dV7pqLFfvJCinLYN3w"') +
+      field('Location ID (Subcuenta CRM) *', 'locationId', 'text', cfg.locationId || '', 'required autocomplete="off" data-lpignore="true" placeholder="Ej. J5dV7pqLFfvJCinLYN3w"') +
       field('API Key / Private Token *', 'apiKey', 'password', cfg.apiKey || '', 'required autocomplete="new-password" data-lpignore="true" placeholder="pit-..."') +
-      field('Calendar ID (Opcional · Turnos GHL)', 'calendarId', 'text', cfg.calendarId || '', 'placeholder="Si se deja vacío usa el calendario principal"') +
-      field('Webhook URL Saliente (Workflow GHL)', 'webhookUrl', 'url', cfg.webhookUrl || '', 'placeholder="https://services.leadconnectorhq.com/hooks/..."', true);
+      field('Calendar ID (Opcional · Turnos CRM)', 'calendarId', 'text', cfg.calendarId || '', 'placeholder="Si se deja vacío usa el calendario principal"') +
+      field('Webhook URL Saliente (Workflow CRM)', 'webhookUrl', 'url', cfg.webhookUrl || '', 'placeholder="https://..."', true);
   } else if (id === 'whatsapp') {
     fields = field('Phone Number ID *', 'phoneNumberId', 'text', cfg.phoneNumberId || '', 'required placeholder="109283748291"') +
       field('Meta App ID *', 'appId', 'text', cfg.appId || '', 'required placeholder="89283749281"') +
@@ -8959,7 +8959,7 @@ function configIntegrationDialog(id) {
       <div class="form-grid">${fields}</div>
       <div class="form-error" role="alert"></div>
       <div class="dialog-actions">
-        ${isConnected && id === 'highlevel' ? btn('Sincronizar Turnos GHL', 'sync-ghl-appointments', 'calendar', '', `type="button" data-id="${id}"`) : ''}
+        ${isConnected && id === 'highlevel' ? btn('Sincronizar Turnos CRM', 'sync-ghl-appointments', 'calendar', '', `type="button" data-id="${id}"`) : ''}
         ${isConnected ? btn('Probar Conexión en Vivo', 'test-integration-live', 'refresh', '', `type="button" data-id="${id}"`) : ''}
         ${isConnected ? btn('Desconectar servicio', 'disconnect-integration', 'warning', 'danger', `type="button" data-id="${id}"`) : ''}
         ${btn('Cancelar', 'close-modal', '', '', 'type="button"')}
@@ -10217,7 +10217,7 @@ document.addEventListener('click', async e => {
           await refresh();
           render();
           const errNote = res.errors?.length ? ` · Avisos: ${res.errors.join(', ')}` : '';
-          toast(`Sincronización GHL · Contactos: +${res.contactsImported || 0} nuevos / ${res.contactsEnriched || 0} actualizados · Turnos: +${res.imported || 0} nuevos / ${res.updated || 0} actualizados${errNote}`);
+          toast(`Sincronización CRM · Contactos: +${res.contactsImported || 0} nuevos / ${res.contactsEnriched || 0} actualizados · Turnos: +${res.imported || 0} nuevos / ${res.updated || 0} actualizados${errNote}`);
         } catch (err) {
           toast(err.message, true);
         } finally {
@@ -10270,7 +10270,7 @@ document.addEventListener('click', async e => {
       case 'manage-clinic': {
         const wsName = el.dataset.name || 'Clínica';
         S.supportMode = { id, name: wsName };
-        toast(`Modo Soporte activado para ${wsName}. Puedes configurar GHL e integraciones.`);
+        toast(`Modo Soporte activado para ${wsName}. Puedes configurar CRM e integraciones.`);
         await refresh();
         await navigate('integrations');
         break;
