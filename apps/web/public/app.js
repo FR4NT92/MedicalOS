@@ -147,6 +147,8 @@ const CLINIC_PROFILES = {
     description: 'Antropometría, planes alimentarios, mediciones desde el Portal y seguimiento metabólico.',
     features: { home: true, schedule: true, patients: true, records: true, hospitalDay: false, pipeline: true, inventory: false, billing: true, staff: true, analytics: true, integrations: true, settings: true },
     templates: [
+      { key: 'omnia_consult', label: 'Consulta Omnia (1ra Vez)', icon: 'file' },
+      { key: 'omnia_evol', label: 'Evolución Omnia (Control)', icon: 'activity' },
       { key: 'anthropometry', label: 'Antropometría / Composición', icon: 'activity' },
       { key: 'mealplan', label: 'Plan Alimentario & Hábitos', icon: 'file' },
       { key: 'nutricontrol', label: 'Control Nutricional', icon: 'plus' },
@@ -161,6 +163,8 @@ const CLINIC_PROFILES = {
     description: 'Suite completa: Terapias Ambulatorias (Sillones/Cámara), Sueroterapia, Inventario y HCE.',
     features: { home: true, schedule: true, patients: true, records: true, hospitalDay: true, pipeline: true, inventory: true, billing: true, staff: true, analytics: true, integrations: true, settings: true },
     templates: [
+      { key: 'omnia_consult', label: 'Consulta Omnia (1ra Vez)', icon: 'file' },
+      { key: 'omnia_evol', label: 'Evolución Omnia (Control)', icon: 'activity' },
       { key: 'chamber', label: 'Cámara Hiperbárica', icon: 'activity' },
       { key: 'iv', label: 'Sueroterapia', icon: 'plus' },
       { key: 'light', label: 'Fotobiomodulación', icon: 'sun' },
@@ -456,7 +460,7 @@ async function supabaseApi(path, method = 'GET', body = null, headers = {}) {
         value: {
           closing: '18:00',
           opening: '09:00',
-          slotMinutes: 30,
+          slotMinutes: 60,
           pauseBilling: false,
           pauseWebhooks: false,
           pauseAssistant: false,
@@ -546,7 +550,7 @@ async function supabaseApi(path, method = 'GET', body = null, headers = {}) {
     const curRes = await fetch(`${SUPABASE_CONFIG.url}/rest/v1/settings?workspace_id=eq.${wsId}`, { headers: authHeaders });
     const curRow = (await curRes.json().catch(() => []))?.[0];
     const nextVal = {
-      ...(curRow?.value || { closing: '18:00', opening: '09:00', slotMinutes: 30 }),
+      ...(curRow?.value || { closing: '18:00', opening: '09:00', slotMinutes: 60 }),
       specialtyProfile: profileKey,
       features: body.features || { ...CLINIC_PROFILES[profileKey].features }
     };
@@ -1059,8 +1063,8 @@ async function supabaseApi(path, method = 'GET', body = null, headers = {}) {
       patient_id: body.patientId,
       doctor_id: body.doctorId || S.data?.doctors?.[0]?.id,
       start_at: body.startAt || localAt(body.date, body.time),
-      end_at: body.endAt || new Date(Date.parse(body.startAt || localAt(body.date, body.time)) + (body.duration || 30) * 60000).toISOString(),
-      duration: Number(body.duration) || 30,
+      end_at: body.endAt || new Date(Date.parse(body.startAt || localAt(body.date, body.time)) + (Number(body.duration) || 60) * 60000).toISOString(),
+      duration: Number(body.duration) || 60,
       type: body.type || 'CONSULTATION',
       status: body.status || 'PENDING',
       notes: body.notes || ''
@@ -1218,8 +1222,8 @@ async function supabaseApi(path, method = 'GET', body = null, headers = {}) {
     if (body.dni !== undefined) updateData.dni = body.dni;
     if (body.phone) updateData.phone = body.phone;
     if (body.email !== undefined) updateData.email = body.email;
-    if (body.coverage) updateData.coverage = body.coverage;
-    if (body.birthDate !== undefined) updateData.birth_date = body.birthDate;
+    if (body.coverage !== undefined) updateData.coverage = body.coverage;
+    if (body.birthDate !== undefined) updateData.birth_date = body.birthDate ? body.birthDate : null;
     if (body.cuitCuil !== undefined) updateData.cuit_cuil = body.cuitCuil;
     if (body.affiliateNumber !== undefined) updateData.affiliate_number = body.affiliateNumber;
     if (body.notes !== undefined) updateData.notes = body.notes;
@@ -1230,11 +1234,15 @@ async function supabaseApi(path, method = 'GET', body = null, headers = {}) {
       headers: { ...authHeaders, 'Prefer': 'return=representation' },
       body: JSON.stringify(updateData)
     });
+    if (!pRes.ok) {
+      const pErr = await pRes.json().catch(() => ({}));
+      throw Error(pErr.message || 'No se pudieron actualizar los datos del paciente.');
+    }
     const updatedPat = (await pRes.json().catch(() => []))?.[0];
     if (updatedPat) {
-      triggerGhlOutbound('upsert-contact', { workspaceId: currentWorkspaceId, contact: updatedPat });
+      await triggerGhlOutbound('upsert-contact', { workspaceId: currentWorkspaceId, contact: updatedPat });
     }
-    return { id: patId, ...updateData };
+    return updatedPat || { id: patId, ...updateData };
   }
 
   if (path === '/api/records' && method === 'POST') {
@@ -1544,7 +1552,7 @@ async function supabaseApi(path, method = 'GET', body = null, headers = {}) {
       doctors: doctors.map(d => ({ ...d, licenseNumber: d.license_number || '', signatureData: d.signature_data || '', address: d.address || '' })),
       agendas,
       appointments,
-      busySlots: Array.isArray(rawBusy) ? rawBusy.map(b => ({ doctorId: b.doctor_id, startAt: b.start_at, duration: b.duration || 30 })) : [],
+      busySlots: Array.isArray(rawBusy) ? rawBusy.map(b => ({ doctorId: b.doctor_id, startAt: b.start_at, duration: b.duration || 60 })) : [],
       prescriptions: rawPresc.map(pr => ({
         id: pr.id,
         doctorId: pr.doctor_id,
@@ -1567,7 +1575,7 @@ async function supabaseApi(path, method = 'GET', body = null, headers = {}) {
     const pTok = headers['Authorization']?.slice(7) || S.portal?.token || localStorage.getItem('portal_token');
     const patId = pTok?.replace('ptok_', '') || S.portal?.patient?.id;
     const startAt = `${body.date}T${body.time}:00-03:00`;
-    const reqEndIso = new Date(Date.parse(startAt) + (Number(body.duration) || 30) * 60000).toISOString();
+    const reqEndIso = new Date(Date.parse(startAt) + (Number(body.duration) || 60) * 60000).toISOString();
     const res = await rpc('portal_create_appointment', {
       p_id: 'app-' + makeId().slice(0, 8),
       p_patient_id: patId,
@@ -1575,7 +1583,7 @@ async function supabaseApi(path, method = 'GET', body = null, headers = {}) {
       p_agenda_id: body.agendaId || null,
       p_start_at: startAt,
       p_end_at: reqEndIso,
-      p_duration: Number(body.duration) || 30,
+      p_duration: Number(body.duration) || 60,
       p_type: body.type || 'CONSULTATION',
       p_notes: body.notes || 'Turno solicitado online por el paciente'
     });
@@ -5753,20 +5761,49 @@ function billingView() {
 }
 
 function analyticsView() {
-  const a = S.data.appointments.filter(a => a.status !== 'CANCELLED'),
-    done = a.filter(a => a.status === 'COMPLETED').length,
-    noShows = a.filter(a => a.status === 'NO_SHOW').length,
+  const allAppts = S.data.appointments || [];
+  const a = allAppts.filter(x => x.status !== 'CANCELLED'),
+    done = a.filter(x => x.status === 'COMPLETED').length,
+    noShows = a.filter(x => x.status === 'NO_SHOW').length,
     conv = S.data.leads.filter(l => l.status === 'CONVERTED').length;
   const eligible = done + noShows;
 
-  return heading('Rendimiento y Métricas', 'Indicadores operativos de ocupación, atención médica y conversión de pacientes.') +
+  // Métricas precisas del mes actual (YYYY-MM)
+  const monthPrefix = dateKey().slice(0, 7);
+  const earliestByPatient = {};
+  for (const ap of a) {
+    if (!ap.patientId || !ap.startAt) continue;
+    if (!earliestByPatient[ap.patientId] || ap.startAt < earliestByPatient[ap.patientId].startAt) {
+      earliestByPatient[ap.patientId] = ap;
+    }
+  }
+  const monthAppts = a.filter(x => String(x.startAt || '').startsWith(monthPrefix));
+  const firstTimeMonth = monthAppts.filter(x =>
+    x.type === 'FIRST_TIME' ||
+    /primera\s*vez/i.test(x.notes || '') ||
+    earliestByPatient[x.patientId]?.id === x.id
+  );
+  const followUpMonthCount = Math.max(0, monthAppts.length - firstTimeMonth.length);
+  const completedMonth = monthAppts.filter(x => x.status === 'COMPLETED').length;
+  const cancelledMonth = allAppts.filter(x => x.status === 'CANCELLED' && String(x.startAt || '').startsWith(monthPrefix)).length;
+  const newPatientsMonth = (S.data.patients || []).filter(p => String(p.createdAt || '').startsWith(monthPrefix)).length;
+
+  return heading('Rendimiento y Métricas', 'Indicadores operativos de ocupación, turnos de primera vez del mes y conversión de pacientes.') +
   `<div class="stats">
-    ${stat('Turnos agendados', a.length, 'calendar', 'Total de turnos')}
-    ${stat('Turnos atendidos', done, 'checkcircle', 'Consultas completadas')}
-    ${stat('Tasa de asistencia', `${eligible ? Math.round(done / eligible * 100) : 100}%`, 'clock', `${done} asistidos / ${eligible} programados`)}
-    ${stat('Conversión de consultas', `${S.data.leads.length ? Math.round(conv / S.data.leads.length * 100) : 0}%`, 'chart', `${conv} convertidos a pacientes`, true)}
+    ${stat('Turnos Primera Vez (Mes)', firstTimeMonth.length, 'users', `${newPatientsMonth} pacientes nuevos registrados este mes`, true)}
+    ${stat('Turnos del Mes en Curso', monthAppts.length, 'calendar', `${followUpMonthCount} controles · ${completedMonth} atendidos · ${cancelledMonth} cancelados`)}
+    ${stat('Tasa de Asistencia', `${eligible ? Math.round(done / eligible * 100) : 100}%`, 'clock', `${done} asistidos / ${eligible} programados`)}
+    ${stat('Conversión de Consultas', `${S.data.leads.length ? Math.round(conv / S.data.leads.length * 100) : 0}%`, 'chart', `${conv} convertidos a pacientes`)}
   </div>
   <div class="settings-grid">
+    <section class="panel">
+      <div class="panel-header"><h2>Resumen Mensual (${esc(monthPrefix)})</h2></div>
+      <div class="panel-body">
+        <div class="attention-row"><div class="grow"><h4>Turnos de primera vez este mes</h4><p>Pacientes que tuvieron su primer turno o consulta inicial en ${esc(monthPrefix)}.</p></div><b>${firstTimeMonth.length}</b></div>
+        <div class="attention-row"><div class="grow"><h4>Turnos de control / seguimiento</h4><p>Consultas subsecuentes o sesiones programadas este mes.</p></div><b>${followUpMonthCount}</b></div>
+        <div class="attention-row"><div class="grow"><h4>Turnos atendidos vs. cancelados</h4><p>Completados (${completedMonth}) / Cancelados (${cancelledMonth}) en el mes.</p></div><b>${completedMonth} / ${cancelledMonth}</b></div>
+      </div>
+    </section>
     <section class="panel">
       <div class="panel-header"><h2>Embudo de Contactos y Consultas</h2></div>
       <div class="panel-body">
@@ -6044,10 +6081,14 @@ function medicalHistoryDialog(id) {
   );
 }
 
-function consentDialog(patientId) {
+function consentDialog(patientId, defaultType = 'SURGERY') {
   const p = patientBy(patientId);
   if (!p) return;
   const templates = {
+    THERAPY: {
+      title: 'Consentimiento Informado para Terapias Ambulatorias (Sueroterapia / Cámara / Láser)',
+      text: `Por la presente, el/la paciente ${nameOf(p)} (DNI ${p.dni || '—'}), presta su conformidad libre y voluntaria para recibir sesiones de Terapia Ambulatoria (Sueroterapia Endovenosa, Cámara Hiperbárica y/o Fotobiomodulación) indicadas por su profesional médico.\n\n1. OBJETIVO: Coadyuvante terapéutico, hidratación, soporte metabólico y recuperación funcional.\n\n2. TOLERANCIA Y RIESGOS MENORES: He informado con veracidad mis alergias, antecedentes cardiovasculares y medicación actual. Comprendo posibles molestias transitorias en el sitio de punción venosa o sensación de presión ótica durante la presurización hiperbárica.\n\n3. REVOCACIÓN (Ley 26.529): Puedo suspender la sesión o revocar este consentimiento en cualquier momento.\n\nConforme Ley Nacional 26.529, otorgo mi consentimiento.`
+    },
     SURGERY: {
       title: 'Consentimiento para Cirugía Menor Ambulatoria y Procedimientos Quirúrgicos',
       text: `Por la presente, el/la paciente ${nameOf(p)} (DNI ${p.dni || '—'}), manifiesta en forma libre, voluntaria y consciente haber recibido de su profesional médico tratante información detallada, clara y adecuada respecto a la práctica quirúrgica o procedimiento programado.\n\n1. OBJETIVOS Y BENEFICIOS: Se me han explicado acabadamente los propósitos diagnósticos y terapéuticos del procedimiento, así como las metas esperadas para la recuperación de mi salud.\n\n2. RIESGOS PREVISIBLES Y COMPLICACIONES: He sido advertido/a de los riesgos comunes inherentes al procedimiento (tales como dolor local, edema, hematoma, hemorragia postoperatoria menor, dehiscencia de sutura, infección de sitio quirúrgico y cicatrización anómala o hipertrófica), así como riesgos infrecuentes pero de mayor gravedad que requieran medidas complementarias.\n\n3. ALTERNATIVAS TERAPÉUTICAS: Se me han informado las opciones alternativas disponibles con sus respectivos alcances y consecuencias en caso de no realizarse la práctica.\n\n4. DERECHO A REVOCACIÓN (Ley 26.529 Art. 10): Tengo pleno conocimiento de que puedo revocar este consentimiento en cualquier momento previo a la iniciación del procedimiento sin que ello afecte mi posterior atención médica.\n\nConforme a la Ley Nacional 26.529 de Derechos del Paciente, presto mi expresa conformidad.`
@@ -6070,15 +6111,16 @@ function consentDialog(patientId) {
     }
   };
 
-  const initial = templates.SURGERY;
+  const initial = templates[defaultType] || templates.SURGERY;
   formDialog('consent', 'Nuevo Consentimiento Informado Bilateral', `Paciente: ${nameOf(p)} · Ley 26.529`,
     selectField('Plantilla Normativa (Ley 26.529 de Derechos del Paciente)', 'type', [
+      ['THERAPY', 'Terapias Ambulatorias (Sueroterapia / Cámara Hiperbárica / Fotobiomodulación)'],
       ['SURGERY', 'Cirugía Menor Ambulatoria / Procedimiento Quirúrgico'],
       ['ANESTHESIA', 'Actos de Anestesia Local y Sedación'],
       ['AESTHETIC', 'Tratamiento de Medicina Estética / Láser / Invasivo'],
       ['BIOPSY', 'Punción y Toma de Biopsias Diagnósticas'],
       ['TELEHEALTH', 'Atención Médica General, Telemedicina y Datos (Ley 25.326)']
-    ], 'SURGERY', true) +
+    ], defaultType, true) +
     selectField('Profesional interviniente', 'doctorId', (S.data?.doctors || []).map(d => [d.id, `${d.name} (${d.specialty})`]), S.doctor || S.data?.doctors?.[0]?.id, true) +
     field('Título del documento', 'title', 'text', initial.title, 'required maxlength="200"', true) +
     area('Cláusulas y Declaración Médica Legal', 'content', initial.text, 'required maxlength="10000"', false) +
@@ -6207,7 +6249,7 @@ function appointmentForm(opts = {}) {
     selectField('Profesional responsable', 'doctorId', S.data.doctors.map(d => [d.id, d.name]), existing?.doctorId || opts.doctorId || S.doctor || S.data.doctors[0]?.id, true) +
     field('Fecha', 'date', 'date', date, 'required') +
     field('Hora', 'time', 'time', time, 'required step="900"') +
-    selectField('Duración estimada', 'duration', [['15', '15 minutos'], ['30', '30 minutos'], ['45', '45 minutos'], ['60', '60 minutos']], String(existing?.duration || 30)) +
+    selectField('Duración estimada', 'duration', [['15', '15 minutos'], ['30', '30 minutos'], ['45', '45 minutos'], ['60', '60 minutos (1 hora)'], ['90', '90 minutos']], String(existing?.duration || 60)) +
     selectField('Tipo de atención', 'type', Object.entries(types), existing?.type || 'CONSULTATION') +
     area('Nota de agendamiento', 'notes', existing?.notes || opts.notes || '', 'maxlength="2000"');
 
@@ -6328,7 +6370,7 @@ function recordForm(amendmentId = null) {
       ${getClinicProfile().templates.map(tpl => `<button type="button" class="omni-template-btn" data-template="${tpl.key}">${icon(tpl.icon || 'file', 12)} ${esc(tpl.label)}</button>`).join('')}
     </div>` +
     patientSelect(pid) +
-    field('Tratamiento / Diagnóstico / Problema (CIE-10) *', 'problem', 'text', oldContent.problem || '', 'required list="cie10-list" placeholder="Escribí para buscar código CIE-10 o tratamiento..."', true) +
+    field('Diagnóstico / Tratamiento / Problema (CIE-10 o carga manual) *', 'problem', 'text', oldContent.problem || '', 'required list="cie10-list" placeholder="Elegí del nomenclador CIE-10 o escribí un diagnóstico manual libre..."', true) +
     `<datalist id="cie10-list">${CIE10_CATALOG.map(c => `<option value="${esc(c)}"></option>`).join('')}</datalist>` +
     selectField('Especialidad / Área', 'specialty', [
       ['Medicina Integrativa', 'Medicina Integrativa'],
@@ -6688,6 +6730,34 @@ function recordForm(amendmentId = null) {
             suppliesContainer.innerHTML = '';
             const desc = inventory.find(i => /camilla|barbijo|descartable/i.test(i.name));
             if (desc) addSupplyRow(desc.id, 1);
+          }
+        } else if (t === 'omnia_consult') {
+          if (problemInput) problemInput.value = 'Consulta Omnia · Primera Vez';
+          if (specialtyInput) specialtyInput.value = getClinicProfile().defaultSpecialty || 'Medicina Integrativa';
+          if (editor) {
+            editor.innerHTML = `
+              <p><b>CONSULTA MÉDICA INICIAL (ESTRUCTURA OMNIA)</b></p>
+              <p><b>1. Motivo de Consulta:</b> ___</p>
+              <p><b>2. Antecedentes Relevantes y Alergias:</b> ___</p>
+              <p><b>3. Hábitos y Estilo de Vida:</b> Sueño: ___ hs · Estrés: ___ · Alimentación: ___ · Actividad física: ___ · Tránsito intestinal: ___</p>
+              <p><b>4. Examen Físico / Composición Corporal:</b> TA: ___/___ mmHg · FC: ___ lpm · Peso: ___ kg · Talla: ___ cm · IMC: ___</p>
+              <p><b>5. Diagnóstico Funcional / Clínico:</b> ___</p>
+              <p><b>6. Plan Terapéutico y Estudios Solicitados:</b> ___</p>
+              <p><b>7. Próximo Control:</b> En ___ semanas.</p>
+            `;
+          }
+        } else if (t === 'omnia_evol') {
+          if (problemInput) problemInput.value = 'Evolución Omnia · Control';
+          if (specialtyInput) specialtyInput.value = getClinicProfile().defaultSpecialty || 'Medicina Integrativa';
+          if (editor) {
+            editor.innerHTML = `
+              <p><b>EVOLUCIÓN DE CONTROL (ESTRUCTURA OMNIA)</b></p>
+              <p><b>1. Adherencia al Plan y Tolerancia:</b> ___</p>
+              <p><b>2. Evolución de Síntomas:</b> ___</p>
+              <p><b>3. Revisión de Estudios / Laboratorio / Parámetros:</b> ___</p>
+              <p><b>4. Ajustes de Tratamiento / Suplementación:</b> ___</p>
+              <p><b>5. Próximo Control:</b> ___</p>
+            `;
           }
         } else if (t === 'soap') {
           if (problemInput) problemInput.value = 'Consulta Médica General';
@@ -7779,8 +7849,9 @@ function hospitalDayView() {
   });
 
   return heading('Terapias Ambulatorias',
-    'Gestión configurable de sillones de sueroterapia, cámara hiperbárica y fotobiomodulación con control de pagos, evolución de enfermería y descuento automático de insumos.',
+    'Gestión configurable de sillones de sueroterapia, cámara hiperbárica y fotobiomodulación con control de pagos, firma digital de consentimientos y descuento automático de insumos.',
     `<div class="flex" style="gap:8px;flex-wrap:wrap">
+      <button class="btn" data-action="new-therapy-consent">${icon('shield', 14)} Firmar Consentimiento Digital</button>
       <button class="btn" data-action="config-ambulatory-resources">${icon('settings', 14)} Configurar Sillones / Boxes</button>
       <button class="btn primary" data-action="new-hospital-day-order">${icon('plus', 14)} Nueva Indicación por Sesión</button>
     </div>`
@@ -7971,6 +8042,36 @@ function hospitalDayView() {
           }).join('')}
         </div>
       ` : empty('Sin sesiones en este filtro', 'No hay órdenes de Terapias Ambulatorias registradas con el filtro seleccionado.', btn('Nueva Indicación por Sesión', 'new-hospital-day-order', 'plus', 'primary'))}
+    </div>
+  </section>
+
+  <section class="panel" style="margin-top:20px">
+    <div class="panel-header">
+      <div>
+        <h2>Consentimientos Informados de Terapias (Firma Digital)</h2>
+        <p class="panel-sub">Descarga de plantillas legales y firma ológrafa digital en pantalla para Sueroterapia, Cámara Hiperbárica y Fotobiomodulación.</p>
+      </div>
+      <button class="btn small primary" data-action="new-therapy-consent">${icon('shield', 13)} Firmar Nuevo Consentimiento</button>
+    </div>
+    <div class="panel-body">
+      ${(() => {
+        const therapyConsents = (d?.consents || []).filter(c => c.type === 'THERAPY' || /terapia|suero|hiperb[aá]rica|fotobiomodulaci[oó]n/i.test(c.title || ''));
+        return therapyConsents.length ? therapyConsents.slice(0, 12).map(c => {
+          const cPat = patientBy(c.patientId);
+          return `<div class="soap-item" style="margin-bottom:10px">
+            <div class="between" style="flex-wrap:wrap;gap:8px">
+              <div>
+                <strong style="color:#1b4c37">${esc(c.title)}</strong>
+                <div class="tiny muted">Paciente: <b>${esc(nameOf(cPat))}</b> · ${fmtDate(c.signedAt, true)} · Profesional: ${esc(c.doctorName || 'Equipo Médico')}</div>
+              </div>
+              <div class="flex" style="gap:8px;align-items:center">
+                <span class="badge green">${icon('shield', 11)} Firmado Digitalmente</span>
+                <button class="btn small" data-action="print-consent" data-id="${c.id}">${icon('download', 12)} Descargar PDF</button>
+              </div>
+            </div>
+          </div>`;
+        }).join('') : empty('Sin consentimientos de terapias firmados aún', 'Los pacientes pueden bajar y firmar digitalmente su consentimiento antes de iniciar la sesión.', btn('Firmar Consentimiento de Terapia', 'new-therapy-consent', 'shield', 'small primary'));
+      })()}
     </div>
   </section>`;
 }
@@ -8357,25 +8458,63 @@ function paymentForm(patientId, defaultMovementType = 'INCOME') {
       </select>
     </div>` +
     field('Importe en ARS *', 'amount', 'number', '', 'required min="0.01" max="50000000" step="0.01" placeholder="Ej: 150000"') +
-    selectField('Medio de Pago', 'method', [['TRANSFERENCIA', 'Transferencia bancaria'], ['EFECTIVO', 'Efectivo en recepción'], ['TARJETA', 'Tarjeta de débito / crédito'], ['MERCADOPAGO', 'Mercado Pago / QR'], ['OTRO', 'Otro']]) +
-    field('Concepto / N° de Comprobante / Referencia *', 'reference', 'text', '', 'required maxlength="200" placeholder="Ej. Seña 50% Programa Signature Etapa 1 · TRF-109283"', true),
+    selectField('Medio de Pago', 'method', [['TRANSFERENCIA', 'Transferencia bancaria'], ['EFECTIVO', 'Efectivo en recepción'], ['NO_FACTURABLE', 'No facturable / Sin comprobante'], ['TARJETA', 'Tarjeta de débito / crédito'], ['MERCADOPAGO', 'Mercado Pago / QR'], ['OTRO', 'Otro']]) +
+    field('Concepto / N° de Comprobante / Referencia *', 'reference', 'text', '', 'required maxlength="200" placeholder="Ej. Seña 50% Programa Signature Etapa 1 · TRF-109283"', true) +
+    `<div class="form-field full" id="pay-invoice-wrap" style="${isExp ? 'display:none;' : ''}padding:10px 12px;border:1px solid #d5e3d8;border-radius:10px;background:#f8fbf9">
+      <label class="check-row" style="cursor:pointer;font-size:13px;font-weight:600">
+        <input type="checkbox" id="field-issueInvoice" name="issueInvoice" value="1">
+        <span>Emitir factura ARCA por este cobro</span>
+      </label>
+      <label class="check-row" id="pay-cash-unlock-wrap" style="display:none;cursor:pointer;font-size:12px;color:#475569;margin-top:8px;padding-top:8px;border-top:1px dashed #cbd5e1">
+        <input type="checkbox" id="field-cashInvoiceOpt" name="cashInvoiceOpt" value="1">
+        <span>El paciente solicita factura (habilitar emisión manual para efectivo / no facturable)</span>
+      </label>
+    </div>`,
     isExp ? 'Registrar Egreso' : 'Confirmar Movimiento', `data-key="${id}"`, 'wide'
   );
 
   setTimeout(() => {
     const movSel = $('#field-movementType');
     const catSel = $('#field-category');
+    const methodSel = $('#field-method');
+    const invWrap = $('#pay-invoice-wrap');
+    const invCb = $('#field-issueInvoice');
+    const unlockWrap = $('#pay-cash-unlock-wrap');
+    const unlockCb = $('#field-cashInvoiceOpt');
+
+    const syncInvoiceState = () => {
+      const isIncome = (movSel?.value || 'INCOME') === 'INCOME';
+      if (invWrap) invWrap.style.display = isIncome ? '' : 'none';
+      const isCashOrNonBillable = methodSel?.value === 'EFECTIVO' || methodSel?.value === 'NO_FACTURABLE';
+      if (unlockWrap) unlockWrap.style.display = isCashOrNonBillable ? 'flex' : 'none';
+      if (isCashOrNonBillable) {
+        const unlocked = Boolean(unlockCb?.checked);
+        if (invCb) {
+          invCb.disabled = !unlocked;
+          if (!unlocked) invCb.checked = false;
+        }
+      } else {
+        if (unlockCb) unlockCb.checked = false;
+        if (invCb) invCb.disabled = false;
+      }
+    };
+
     movSel?.addEventListener('change', () => {
       if (movSel.value === 'EXPENSE' && !['SUPPLIES', 'FEES', 'OPERATING'].includes(catSel?.value)) {
         if (catSel) catSel.value = 'SUPPLIES';
       } else if (movSel.value === 'INCOME' && ['SUPPLIES', 'FEES', 'OPERATING'].includes(catSel?.value)) {
         if (catSel) catSel.value = 'DEPOSIT';
       }
+      syncInvoiceState();
     });
     catSel?.addEventListener('change', () => {
       if (['SUPPLIES', 'FEES', 'OPERATING'].includes(catSel.value) && movSel) movSel.value = 'EXPENSE';
       else if (movSel) movSel.value = 'INCOME';
+      syncInvoiceState();
     });
+    methodSel?.addEventListener('change', syncInvoiceState);
+    unlockCb?.addEventListener('change', syncInvoiceState);
+    syncInvoiceState();
   }, 40);
 }
 
@@ -9114,7 +9253,7 @@ async function executeAssistantAction(action) {
         doctorId: action.doctorId || S.data?.doctors?.[0]?.id,
         date: action.date || dateKey(),
         time: action.time || '10:00',
-        duration: Number(action.duration) || 30,
+        duration: Number(action.duration) || 60,
         type: action.typeName || 'CONSULTATION',
         status: 'PENDING',
         notes: 'Agendado por Asistente IA'
@@ -9983,6 +10122,13 @@ document.addEventListener('click', async e => {
       }
       case 'edit-medical-history': medicalHistoryDialog(id); break;
       case 'new-consent': consentDialog(el.dataset.patientId || S.selectedPatient); break;
+      case 'new-therapy-consent': {
+        const activeOrder = (S.data?.medicalOrders || []).find(o => o.status === 'IN_PROGRESS' || o.status === 'PENDING');
+        const patId = el.dataset.patientId || activeOrder?.patientId || S.selectedPatient || S.data?.patients?.[0]?.id;
+        if (!patId) { toast('Registrá un paciente primero.', true); break; }
+        consentDialog(patId, 'THERAPY');
+        break;
+      }
       case 'print-consent': window.open('/api/consents/' + id + '/document', '_blank'); break;
       case 'new-record': if (!S.data?.patients?.length) patientForm(); else recordForm(); break;
       case 'amend-record': recordForm(id); break;
@@ -10386,8 +10532,10 @@ document.addEventListener('submit', async e => {
       }
       case 'consent':
         await api('/api/consents', 'POST', { ...b, patientId: form.dataset.patientId });
-        S.recordTab = 'consents';
-        S.omniTab = 'consentimientos';
+        if (S.view !== 'hospitalDay') {
+          S.recordTab = 'consents';
+          S.omniTab = 'consentimientos';
+        }
         message = 'Consentimiento informado bilateral emitido y firmado con validez legal.';
         break;
       case 'agenda':
@@ -10629,17 +10777,26 @@ document.addEventListener('submit', async e => {
         message = 'Receta médica electrónica legal (CUIR + Firma Digital + QR) emitida.';
         break;
       }
-      case 'payment':
+      case 'payment': {
+        const wantInvoice = Boolean(form.querySelector('#field-issueInvoice')?.checked);
+        const isCash = b.method === 'EFECTIVO' || b.method === 'NO_FACTURABLE';
+        const refSuffix = (b.movementType || 'INCOME') === 'INCOME'
+          ? (wantInvoice ? ' [Facturable ARCA]' : (isCash ? ' [No facturable]' : ''))
+          : '';
         await api('/api/payments', 'POST', {
           ...b,
+          reference: `${b.reference || ''}${refSuffix}`.trim(),
           amount: Number(b.amount),
           movementType: b.movementType || 'INCOME',
           category: b.category || 'CONSULTATION'
         }, { 'Idempotency-Key': form.dataset.key });
         S.view = 'billing';
         S.billingTab = 'payments';
-        message = b.movementType === 'EXPENSE' ? 'Egreso registrado y categorizado correctamente.' : 'Ingreso / cobro registrado y categorizado correctamente.';
+        message = b.movementType === 'EXPENSE'
+          ? 'Egreso registrado y categorizado correctamente.'
+          : (wantInvoice ? 'Cobro registrado (marcado para facturación ARCA).' : 'Cobro registrado correctamente (sin emisión de factura).');
         break;
+      }
       case 'invoice': {
         const arca = (S.data?.integrations || []).find(i => i.id === 'arca');
         if (!arca || arca.status !== 'CONNECTED') {
