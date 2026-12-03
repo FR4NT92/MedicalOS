@@ -4871,7 +4871,7 @@ function specialtyView() {
         : 'Triaje rápido, signos vitales (TA, FC, Temp, SatO2) e IMC automático.';
 
   return `
-    ${pageHead(specialtyNavLabel(), `${prof.label} · ${subDesc}`,
+    ${heading(specialtyNavLabel(), `${prof.label} · ${subDesc}`,
       p ? `<div class="flex" style="gap:8px;flex-wrap:wrap">
         <select id="specialty-patient-select" aria-label="Seleccionar paciente" style="padding:8px 12px;border-radius:10px;border:1px solid #cbd5e1;background:#fff;font-size:13px;min-width:210px">
           ${patients.map(pt => `<option value="${pt.id}" ${pt.id === p.id ? 'selected' : ''}>${esc(nameOf(pt))} · DNI ${esc(pt.dni || '—')}</option>`).join('')}
