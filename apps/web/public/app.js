@@ -3771,7 +3771,7 @@ function printPreconsultaGuide(clinicId) {
   </style></head><body>
   <div class="actions"><span>Guía para tu Primera Consulta</span><button class="btn" onclick="window.print()">Descargar / Imprimir PDF</button></div>
   <div class="page">
-    ${isMat ? `<img src="/assets/mattioli-lsf-logo.png" alt="LSF By Dra. Mattioli" style="height:64px;width:auto">` : `<strong style="color:#15372f;font-size:18px">Abundance · Clinic OS</strong>`}
+    ${isMat ? `<img src="/assets/mattioli-header-logo.png" alt="Dra. Mattioli · Medicina Integrativa" style="height:46px;width:auto;max-width:100%;object-fit:contain;display:block;margin-bottom:6px">` : `<strong style="color:#15372f;font-size:18px">Abundance · Clinic OS</strong>`}
     <h1>Guía: Qué vas a encontrar en tu primera consulta</h1>
     <p style="color:#64748b;font-size:13.5px;margin-top:0">Todo lo que necesitás saber antes de vernos para aprovechar al máximo tu turno.</p>
     <div class="box"><b>Duración aproximada:</b> 60 minutos. Revisamos tu historia clínica completa, tus estudios previos, tus objetivos y definimos los próximos pasos.</div>
@@ -3803,7 +3803,7 @@ function preconsultaPage(clinicId) {
     $('#app').innerHTML = `
       <div style="min-height:100vh;background:#f4f7f5;padding:28px 16px;display:flex;align-items:center;justify-content:center">
         <div class="panel" style="max-width:560px;width:100%;padding:32px;text-align:center">
-          ${isMat ? `<img src="/assets/mattioli-lsf-logo.png" alt="LSF" style="height:64px;margin:0 auto 14px;display:block">` : ''}
+          ${isMat ? `<img src="/assets/mattioli-header-logo.png" alt="Dra. Mattioli" style="height:46px;width:auto;max-width:100%;margin:0 auto 14px;display:block">` : ''}
           <div style="width:52px;height:52px;border-radius:999px;background:#e8f5ee;color:#006666;display:inline-flex;align-items:center;justify-content:center;margin-bottom:12px">${icon('check', 26)}</div>
           <h1 style="margin:0 0 8px;color:#006666;font-size:22px">¡Gracias! Formulario recibido</h1>
           <p class="muted" style="font-size:14px;line-height:1.55">Tus datos y tu anamnesis ya quedaron cargados en tu Historia Clínica de <b>${esc(clinicName)}</b> para que la Dra. los revise antes de tu consulta.</p>
@@ -3822,7 +3822,7 @@ function preconsultaPage(clinicId) {
         <div class="panel" style="padding:24px 26px;border-top:5px solid #006666;margin-bottom:16px">
           <div class="between" style="flex-wrap:wrap;gap:14px">
             <div>
-              ${isMat ? `<img src="/assets/mattioli-lsf-logo.png" alt="Laboratorio de Salud Funcional · By Dra. Mattioli" style="height:62px;width:auto;display:block;margin-bottom:6px">` : `<strong style="font-size:19px;color:#15372f">${esc(clinicName)}</strong>`}
+              ${isMat ? `<img src="/assets/mattioli-header-logo.png" alt="Dra. Mattioli · Medicina Integrativa" style="height:46px;width:auto;max-width:100%;object-fit:contain;display:block;margin-bottom:6px">` : `<strong style="font-size:19px;color:#15372f">${esc(clinicName)}</strong>`}
               <h1 style="margin:6px 0 4px;font-size:22px;color:#006666">Antes de tu primera consulta</h1>
               <p class="muted" style="margin:0;font-size:13.5px">Completá este formulario para armar tu historia clínica y aprovechar al máximo la entrevista.</p>
             </div>
@@ -7421,8 +7421,8 @@ function isMattioliBrand() {
   return wsId === 'ws-db919406' || /mattioli/i.test(wsName) || /mattioli/i.test(email);
 }
 
-const MATTIOLI_LOGO_SVG = `<img src="/assets/mattioli-lsf-logo.png" alt="Laboratorio de Salud Funcional · By Dra. Mattioli" style="height:68px;width:auto;object-fit:contain;display:block">`;
-const MATTIOLI_MARK_IMG = `<img src="/assets/mattioli-mark.png" alt="Dra. Mattioli" style="height:34px;width:auto;object-fit:contain;display:block">`;
+const MATTIOLI_LOGO_SVG = `<div style="display:flex;flex-direction:column;align-items:flex-start"><img src="/assets/mattioli-header-logo.png" alt="Dra. Mattioli · Medicina Integrativa" style="height:46px;width:auto;max-width:100%;object-fit:contain;display:block"><div class="serif" style="font-size:9.5pt;font-weight:700;color:#006666;letter-spacing:1.2px;margin-top:6px">LABORATORIO DE SALUD FUNCIONAL</div></div>`;
+const MATTIOLI_MARK_IMG = `<img src="/assets/mattioli-header-logo.png" alt="Dra. Mattioli · Medicina Integrativa" style="height:42px;width:auto;max-width:100%;object-fit:contain;display:block">`;
 const MATTIOLI_FOOTER_HTML = `<div class="mattioli-doc-footer">Dra. Maria Jose Mattioli · M.N. 100.330 · Lucio V. Mansilla 2686 3º 8, CABA · +54 11 2327 1371<br>dramattioli.com · @dra_mattioli · Medicina Integrativa y Funcional</div>`;
 
 function printClinicalProtocolDocument(patientId) {

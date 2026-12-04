@@ -35,7 +35,7 @@ if (existsSync(pub)) {
   const assetsDir = join(pub, 'assets');
   if (existsSync(assetsDir)) {
     mkdirSync(join(out, 'assets'), { recursive: true });
-    for (const af of ['mattioli-lsf-logo.png', 'mattioli-mark.png']) {
+    for (const af of ['mattioli-lsf-logo.png', 'mattioli-mark.png', 'mattioli-header-logo.png']) {
       const asrc = join(assetsDir, af);
       if (existsSync(asrc)) writeFileSync(join(out, 'assets', af), readFileSync(asrc));
     }
