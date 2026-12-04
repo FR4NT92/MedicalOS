@@ -1628,6 +1628,67 @@ async function supabaseApi(path, method = 'GET', body = null, headers = {}) {
     };
   }
 
+  if (path === '/api/public/preconsulta' && method === 'POST') {
+    const wsId = body.workspaceId || new URLSearchParams(location.search).get('clinic') || 'clinic-central';
+    const fullName = String(body.nombre || '').trim();
+    const parts = fullName.split(/\s+/);
+    const firstName = parts[0] || 'Paciente';
+    const lastName = parts.slice(1).join(' ');
+    const mh = {
+      allergies: body.alergias || '',
+      medications: body.medicacionActual || '',
+      pathological: [body.enfermedades, body.antecedentes].filter(Boolean).join(' · '),
+      surgical: body.cirugias || '',
+      family: body.familiares || '',
+      preconsulta: {
+        submittedAt: new Date().toISOString(),
+        localidad: body.localidad || '',
+        ocupacion: body.ocupacion || '',
+        convivientes: body.convivientes || '',
+        motivo: body.motivo || '',
+        desde: body.desde || '',
+        dolor: body.dolor || '',
+        mejora: body.mejora || '',
+        te_perdes: body.te_perdes || '',
+        probaste: body.probaste || '',
+        meta_fecha: body.meta_fecha || '',
+        hormonal: body.hormonal_sintomas || body.menstruacion || '',
+        sueno: body.sueno || '',
+        digestion: body.digestion || '',
+        energia: body.energia || '',
+        estres_nivel: body.estres_nivel || '',
+        animo: body.animo || '',
+        alimentacion: body.alimentacion || '',
+        ejercicio: body.ejercicio_frec || '',
+        peso: body.peso || '',
+        altura: body.altura || '',
+        como_conocio: body.como_conocio || ''
+      }
+    };
+    const recContent = {
+      title: 'Pre-Consulta de Primera Vez (Completada por el Paciente)',
+      problem: body.enfermedades || 'Evaluación Inicial',
+      subjective: `Motivo: ${body.motivo || '—'}\nDesde: ${body.desde || '—'} · Dolor: ${body.dolor || '—'}/10\nObjetivo personal: ${body.mejora || '—'}\nQué se pierde hoy: ${body.te_perdes || '—'}\nMeta con fecha: ${body.meta_fecha || '—'}`,
+      objective: `Peso: ${body.peso || '—'} kg · Talla: ${body.altura || '—'} cm · Sueño: ${body.sueno || '—'} · Digestión: ${body.digestion || '—'} · Energía: ${body.energia || '—'} · Estrés: ${body.estres_nivel || '—'}/10`,
+      assessment: [body.enfermedades, body.antecedentes, body.alergias ? `Alergias: ${body.alergias}` : ''].filter(Boolean).join('\n'),
+      plan: `Medicación/Suplementos actuales: ${body.medicacionActual || 'Ninguna'}\nAlimentación: ${body.alimentacion || '—'} · Ejercicio: ${body.ejercicio_frec || '—'}\nNotas adicionales: ${body.algo_mas || '—'}`,
+      preconsultaRaw: body
+    };
+    return await rpc('portal_submit_preconsulta', {
+      p_workspace_id: wsId,
+      p_dni: body.dni || '',
+      p_first_name: firstName,
+      p_last_name: lastName,
+      p_phone: body.telefono || '',
+      p_email: body.email || '',
+      p_birth_date: body.nacimiento || null,
+      p_coverage: body.obrasocial || 'Particular',
+      p_notes: body.motivo || '',
+      p_medical_history: mh,
+      p_record_content: recContent
+    });
+  }
+
   // ==========================================
   // HOSPITAL DE DÍA & ÓRDENES MÉDICAS (SUPABASE)
   // ==========================================
@@ -3689,7 +3750,166 @@ async function aiPreconsultSummaryDialog(patientId) {
   }
 }
 
+function printPreconsultaGuide(clinicId) {
+  const isMat = clinicId === 'ws-db919406' || /mattioli/i.test(clinicId || '');
+  const win = window.open('', '_blank');
+  if (!win) return toast('Habilitá las ventanas emergentes para descargar la guía.', true);
+  win.document.write(`<!doctype html><html lang="es"><head><meta charset="utf-8"><title>Guía de Primera Consulta</title>
+  <style>
+    @page{size:A4;margin:18mm 20mm}
+    body{font-family:system-ui,-apple-system,sans-serif;color:#1e293b;margin:0;padding:24px;background:#f4f7f5;line-height:1.55}
+    .actions{max-width:760px;margin:0 auto 12px;display:flex;justify-content:space-between;align-items:center}
+    .btn{padding:10px 18px;border-radius:8px;border:none;background:#006666;color:#fff;font-weight:700;cursor:pointer}
+    .page{max-width:760px;margin:0 auto;background:#fff;padding:34px 40px;border-top:5px solid #006666;border-radius:10px;box-shadow:0 8px 24px rgba(0,0,0,0.06)}
+    h1{color:#006666;font-size:22px;margin:10px 0 4px}
+    h2{color:#006666;font-size:15px;border-bottom:1.5px solid #CC9966;padding-bottom:4px;margin:20px 0 8px}
+    .box{background:#FBF7F1;border-left:3.5px solid #CC9966;padding:12px 16px;margin:12px 0;font-size:13.5px}
+    ul{margin:6px 0 12px 20px;font-size:13.5px}
+    li{margin-bottom:6px}
+    .foot{margin-top:24px;padding-top:10px;border-top:1px solid #cbd5e1;text-align:center;font-size:11px;color:#006666}
+    @media print{.actions{display:none}body{background:#fff;padding:0}.page{box-shadow:none;padding:0}}
+  </style></head><body>
+  <div class="actions"><span>Guía para tu Primera Consulta</span><button class="btn" onclick="window.print()">Descargar / Imprimir PDF</button></div>
+  <div class="page">
+    ${isMat ? `<img src="/assets/mattioli-lsf-logo.png" alt="LSF By Dra. Mattioli" style="height:64px;width:auto">` : `<strong style="color:#15372f;font-size:18px">Abundance · Clinic OS</strong>`}
+    <h1>Guía: Qué vas a encontrar en tu primera consulta</h1>
+    <p style="color:#64748b;font-size:13.5px;margin-top:0">Todo lo que necesitás saber antes de vernos para aprovechar al máximo tu turno.</p>
+    <div class="box"><b>Duración aproximada:</b> 60 minutos. Revisamos tu historia clínica completa, tus estudios previos, tus objetivos y definimos los próximos pasos.</div>
+    <h2>1. Qué traer o tener a mano</h2>
+    <ul>
+      <li><b>Estudios previos</b> (análisis de sangre de los últimos 12 meses, imágenes, informes) — podés subirlos también desde Mi Portal de Salud.</li>
+      <li><b>Lista de medicación y suplementos</b> que estés tomando actualmente (con marca y dosis si la recordás).</li>
+      <li><b>Tu formulario de Pre-Consulta completo</b> al menos 24 horas antes del turno para que pueda leer tu caso con detalle.</li>
+    </ul>
+    <h2>2. Cómo es la primera entrevista</h2>
+    <ul>
+      <li>Conversamos sobre lo que te preocupa hoy, desde cuándo comenzó y cómo impacta en tu vida diaria.</li>
+      <li>Integramos antecedentes médicos, descanso, digestión, alimentación, estrés y hábitos.</li>
+      <li>Si hace falta, solicitamos estudios específicos y armamos tu plan terapéutico personalizado.</li>
+    </ul>
+    ${isMat ? `<div class="foot">Dra. Maria Jose Mattioli · M.N. 100.330 · Lucio V. Mansilla 2686 3º 8, CABA · +54 11 2327 1371<br>dramattioli.com · @dra_mattioli · Medicina Integrativa y Funcional</div>` : ''}
+  </div></body></html>`);
+  win.document.close();
+}
+
+function preconsultaPage(clinicId) {
+  const wsId = clinicId || S.portal?.clinicId || 'ws-db919406';
+  const isMat = wsId === 'ws-db919406' || /mattioli/i.test(wsId);
+  const clinics = S.portal?.clinics || [];
+  const clinicObj = clinics.find(c => c.id === wsId);
+  const clinicName = clinicObj?.name || (isMat ? 'Dra. Maria Jose Mattioli · Medicina Integrativa' : 'Abundance · Clinic OS');
+
+  if (S.preconsultaDone) {
+    $('#app').innerHTML = `
+      <div style="min-height:100vh;background:#f4f7f5;padding:28px 16px;display:flex;align-items:center;justify-content:center">
+        <div class="panel" style="max-width:560px;width:100%;padding:32px;text-align:center">
+          ${isMat ? `<img src="/assets/mattioli-lsf-logo.png" alt="LSF" style="height:64px;margin:0 auto 14px;display:block">` : ''}
+          <div style="width:52px;height:52px;border-radius:999px;background:#e8f5ee;color:#006666;display:inline-flex;align-items:center;justify-content:center;margin-bottom:12px">${icon('check', 26)}</div>
+          <h1 style="margin:0 0 8px;color:#006666;font-size:22px">¡Gracias! Formulario recibido</h1>
+          <p class="muted" style="font-size:14px;line-height:1.55">Tus datos y tu anamnesis ya quedaron cargados en tu Historia Clínica de <b>${esc(clinicName)}</b> para que la Dra. los revise antes de tu consulta.</p>
+          <div class="flex" style="gap:10px;justify-content:center;margin-top:20px;flex-wrap:wrap">
+            <button type="button" class="btn" data-action="print-preconsulta-guide" data-id="${esc(wsId)}">${icon('download', 14)} Descargar Guía de Primera Consulta</button>
+            <a href="/portal?clinic=${encodeURIComponent(wsId)}" class="btn primary">Ir a Mi Portal de Salud</a>
+          </div>
+        </div>
+      </div>`;
+    return;
+  }
+
+  $('#app').innerHTML = `
+    <div style="min-height:100vh;background:#f4f7f5;padding:24px 14px 60px">
+      <div style="max-width:780px;margin:0 auto">
+        <div class="panel" style="padding:24px 26px;border-top:5px solid #006666;margin-bottom:16px">
+          <div class="between" style="flex-wrap:wrap;gap:14px">
+            <div>
+              ${isMat ? `<img src="/assets/mattioli-lsf-logo.png" alt="Laboratorio de Salud Funcional · By Dra. Mattioli" style="height:62px;width:auto;display:block;margin-bottom:6px">` : `<strong style="font-size:19px;color:#15372f">${esc(clinicName)}</strong>`}
+              <h1 style="margin:6px 0 4px;font-size:22px;color:#006666">Antes de tu primera consulta</h1>
+              <p class="muted" style="margin:0;font-size:13.5px">Completá este formulario para armar tu historia clínica y aprovechar al máximo la entrevista.</p>
+            </div>
+            <button type="button" class="btn" data-action="print-preconsulta-guide" data-id="${esc(wsId)}" style="background:#FBF7F1;border-color:#CC9966;color:#006666;font-weight:700">
+              ${icon('download', 15)} Descargar Guía de Primera Consulta (PDF)
+            </button>
+          </div>
+        </div>
+
+        <form data-form="preconsulta-public" data-clinic="${esc(wsId)}" style="display:flex;flex-direction:column;gap:14px">
+          <section class="panel" style="padding:20px 22px">
+            <h2 style="margin:0 0 4px;color:#006666;font-size:16px">1. Tus datos</h2>
+            <p class="tiny muted" style="margin:0 0 12px">Para tu historia clínica y para poder contactarte.</p>
+            <div class="form-grid">
+              ${field('Nombre y apellido *', 'nombre', 'text', '', 'required placeholder="Ej: Rosario Ragaglia"', true)}
+              ${field('DNI *', 'dni', 'text', '', 'required placeholder="Ej: 43081773"')}
+              ${field('Fecha de nacimiento *', 'nacimiento', 'date', '', 'required')}
+              ${field('Teléfono / WhatsApp *', 'telefono', 'tel', '', 'required placeholder="+54 9 11 ..."')}
+              ${field('Email *', 'email', 'email', '', 'required placeholder="tu@correo.com"')}
+              ${field('Localidad / Barrio', 'localidad', 'text', '', 'placeholder="Ej: Palermo, CABA"')}
+              ${field('Ocupación', 'ocupacion', 'text', '', 'placeholder="Actividad laboral o estudio"')}
+              ${field('Obra social / Prepaga', 'obrasocial', 'text', '', 'placeholder="Particular / OSDE / Swiss Medical"')}
+              ${field('¿Con quién vivís?', 'convivientes', 'text', '', 'placeholder="Pareja, familia, solo/a"', true)}
+            </div>
+          </section>
+
+          <section class="panel" style="padding:20px 22px">
+            <h2 style="margin:0 0 4px;color:#006666;font-size:16px">2. Tu consulta y qué esperás</h2>
+            <p class="tiny muted" style="margin:0 0 12px">Lo que te trae y lo que te gustaría lograr.</p>
+            <div class="form-grid">
+              ${area('Motivo de consulta (en tus palabras) *', 'motivo', '', 'required style="height:80px" placeholder="Contame qué te trae, qué sentís y cómo afecta tu día a día..."', true)}
+              ${field('¿Desde cuándo te pasa esto?', 'desde', 'text', '', 'placeholder="Ej: Hace 2 años"')}
+              ${field('Nivel de dolor / malestar actual (1 a 10)', 'dolor', 'number', '', 'min="0" max="10" placeholder="0 a 10"')}
+              ${area('¿Cómo te sentirías si mejorás? (Tu objetivo principal)', 'mejora', '', 'style="height:64px" placeholder="Qué te gustaría volver a hacer o sentir..."', true)}
+              ${area('¿Qué sentís que te estás perdiendo hoy por este problema?', 'te_perdes', '', 'style="height:58px"', true)}
+              ${field('¿Qué tratamientos probaste antes?', 'probaste', 'text', '', 'placeholder="Médicos, medicación, terapias..."', true)}
+              ${field('¿Tenés una meta con fecha importante?', 'meta_fecha', 'text', '', 'placeholder="Ej: Viaje en marzo / evento familiar"', true)}
+            </div>
+          </section>
+
+          <section class="panel" style="padding:20px 22px">
+            <h2 style="margin:0 0 4px;color:#006666;font-size:16px">3. Antecedentes de salud y cuerpo</h2>
+            <div class="form-grid">
+              ${area('Enfermedades previas / diagnósticos', 'enfermedades', '', 'style="height:64px" placeholder="Diagnósticos previos y año aproximado..."', true)}
+              ${area('Alergias o intolerancias (medicamentos, alimentos, látex)', 'alergias', '', 'style="height:54px" placeholder="Detallar alergias o escribir Ninguna"', true)}
+              ${field('Cirugías previas', 'cirugias', 'text', '', 'placeholder="Tipo y año"')}
+              ${field('Antecedentes familiares relevantes', 'familiares', 'text', '', 'placeholder="Diabetes, tiroides, cardiopatías, etc."')}
+              ${field('Peso aproximado (kg)', 'peso', 'number', '', 'step="0.1" placeholder="Ej: 64.5"')}
+              ${field('Altura (cm)', 'altura', 'number', '', 'step="1" placeholder="Ej: 168"')}
+            </div>
+          </section>
+
+          <section class="panel" style="padding:20px 22px">
+            <h2 style="margin:0 0 4px;color:#006666;font-size:16px">4. Cómo te sentís hoy, alimentación y hábitos</h2>
+            <div class="form-grid">
+              ${field('¿Cómo dormís? (Sueño)', 'sueno', 'text', '', 'placeholder="Horas, despertares, descanso..."')}
+              ${field('¿Cómo está tu digestión?', 'digestion', 'text', '', 'placeholder="Distensión, tránsito, intolerancias..."')}
+              ${field('Nivel de energía en el día', 'energia', 'text', '', 'placeholder="Baja / media / fluctúa por la tarde..."')}
+              ${field('Nivel de estrés actual (1 a 10)', 'estres_nivel', 'number', '', 'min="1" max="10" placeholder="1 a 10"')}
+              ${field('Tipo de alimentación habitual', 'alimentacion', 'text', '', 'placeholder="Omnívora, vegetariana, sin gluten..."')}
+              ${field('Ejercicio / actividad física', 'ejercicio_frec', 'text', '', 'placeholder="Qué hacés y cuántas veces por semana"')}
+              ${area('Salud hormonal (si menstruás o menstruaste)', 'hormonal_sintomas', '', 'style="height:54px" placeholder="Ciclo, anticonceptivo, síntomas o N/A"', true)}
+            </div>
+          </section>
+
+          <section class="panel" style="padding:20px 22px">
+            <h2 style="margin:0 0 4px;color:#006666;font-size:16px">5. Tratamientos y suplementos actuales</h2>
+            <div class="form-grid">
+              ${area('Medicación y suplementación actual (nombre y dosis)', 'medicacionActual', '', 'style="height:70px" placeholder="Ej: Levotiroxina 50mcg, Magnesio 400mg, Omega 3..."', true)}
+              ${field('¿Cómo nos conociste?', 'como_conocio', 'text', '', 'placeholder="Instagram, recomendación, Google..."')}
+              ${area('¿Algo más que quieras contar antes de vernos?', 'algo_mas', '', 'style="height:56px"', true)}
+            </div>
+          </section>
+
+          <div class="form-error" role="alert"></div>
+          <button type="submit" class="btn primary" style="padding:14px 20px;font-size:15px;justify-content:center;background:#006666">
+            ${icon('check', 16)} Enviar Formulario de Pre-Consulta
+          </button>
+        </form>
+      </div>
+    </div>`;
+}
+
 function render() {
+  if (S.view === 'preconsulta' || location.pathname.startsWith('/preconsulta') || new URLSearchParams(location.search).get('preconsulta') === '1') {
+    return preconsultaPage(S.portal?.clinicId);
+  }
   if (S.view === 'portal' || location.pathname.startsWith('/portal')) {
     return portalPage();
   }
@@ -3856,7 +4076,7 @@ function patientsView() {
   const search = S.patientSearch.toLowerCase();
   const p = S.data.patients.filter(p => (!S.patientStatus || p.status === S.patientStatus) && [nameOf(p), p.dni, p.phone, p.email].some(x => x.toLowerCase().includes(search)));
   return heading('Directorio de Pacientes', 'Fichas integrales de pacientes, historial de atenciones y datos de cobertura.',
-    btn('Importar Pacientes (CSV / Excel)', 'open-patient-importer', 'upload') + btn('Exportar CSV', 'export-patients', 'download') + btn('Nuevo paciente', 'new-patient', 'plus', 'primary')
+    btn('Copiar Link Pre-Consulta', 'copy-preconsulta-link', 'link') + btn('Importar Pacientes (CSV / Excel)', 'open-patient-importer', 'upload') + btn('Exportar CSV', 'export-patients', 'download') + btn('Nuevo paciente', 'new-patient', 'plus', 'primary')
   ) +
   `<section class="panel">
     <div class="toolbar">
@@ -10493,6 +10713,17 @@ document.addEventListener('click', async e => {
         if (pat) { S.selectedPatient = pat; contentOnly(); }
         break;
       }
+      case 'copy-preconsulta-link': {
+        const wsId = S.supportMode?.id || S.session?.user?.workspaceId || 'clinic-central';
+        const link = `${location.origin}/portal?clinic=${encodeURIComponent(wsId)}&preconsulta=1`;
+        navigator.clipboard?.writeText(link).catch(() => {});
+        toast(`Link de Pre-Consulta copiado: ${link}`);
+        break;
+      }
+      case 'print-preconsulta-guide': {
+        printPreconsultaGuide(id || S.portal?.clinicId || 'ws-db919406');
+        break;
+      }
       case 'clear-specialty-patient': {
         S.selectedPatient = null;
         S.specialtyPatientSearch = '';
@@ -11111,6 +11342,14 @@ document.addEventListener('submit', async e => {
     if (kind === 'global-search') {
       S.patientSearch = b.query || '';
       await navigate('patients');
+      return;
+    }
+    if (kind === 'preconsulta-public') {
+      const wsId = form.dataset.clinic || S.portal?.clinicId || 'ws-db919406';
+      await api('/api/public/preconsulta', 'POST', { ...b, workspaceId: wsId });
+      S.preconsultaDone = true;
+      render();
+      window.scrollTo(0, 0);
       return;
     }
     if (kind === 'chat') {
@@ -11818,6 +12057,18 @@ document.addEventListener('keydown', e => {
 });
 
 window.addEventListener('popstate', () => {
+  const qsPre = new URLSearchParams(location.search).get('preconsulta');
+  if (location.pathname.startsWith('/preconsulta') || qsPre === '1') {
+    S.view = 'preconsulta';
+    const urlClinic = new URLSearchParams(location.search).get('clinic');
+    if (urlClinic) {
+      S.portal.clinicId = urlClinic;
+      localStorage.setItem('portal_clinic_id', urlClinic);
+    }
+    render();
+    return;
+  }
+
   if (location.pathname.startsWith('/portal')) {
     S.view = 'portal';
     closeModal();
@@ -12138,6 +12389,18 @@ async function boot() {
       return;
     }
     renderSetPasswordView(accessToken, tokenType, hashParams.get('refresh_token'));
+    return;
+  }
+
+  const qsPre = new URLSearchParams(location.search).get('preconsulta');
+  if (location.pathname.startsWith('/preconsulta') || qsPre === '1') {
+    S.view = 'preconsulta';
+    const urlClinic = new URLSearchParams(location.search).get('clinic');
+    if (urlClinic) {
+      S.portal.clinicId = urlClinic;
+      localStorage.setItem('portal_clinic_id', urlClinic);
+    }
+    render();
     return;
   }
 
