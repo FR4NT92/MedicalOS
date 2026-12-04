@@ -7159,6 +7159,41 @@ function renderSignatureStampHtml(doc) {
   </div>`;
 }
 
+const LSF_PROGRAMS = {
+  SIGNATURE: { key: 'SIGNATURE', label: 'Signature', headerRight: 'SIGNATURE', sub: 'Etapa 1 · Programa intensivo', s: 16, c: 20, l: 16, price: 7800, validityDays: 7, weeks: '12 semanas, con etapa intensiva' },
+  SIGNATURE_SCT: { key: 'SIGNATURE_SCT', label: 'Signature SCT (Prepara Células Madre)', headerRight: 'SIGNATURE SCT', sub: 'Etapa 1 · Programa intensivo + Base Terapia Celular', s: 16, c: 20, l: 16, price: 7800, validityDays: 7, weeks: '12 semanas, con etapa intensiva', sct: true },
+  BASE: { key: 'BASE', label: 'Base (6 / 10 / 6)', headerRight: 'BASE', sub: 'Programa de Entrada · Método LSF', s: 6, c: 10, l: 6, price: 3300, validityDays: 30, weeks: '6 a 8 semanas' },
+  BALANCE: { key: 'BALANCE', label: 'Balance (10 / 10 / 10)', headerRight: 'BALANCE', sub: 'Programa Estándar · Método LSF', s: 10, c: 10, l: 10, price: 4750, validityDays: 30, weeks: '10 a 12 semanas' },
+  FULL: { key: 'FULL', label: 'Full (10 / 20 / 10)', headerRight: 'FULL', sub: 'Programa Ampliado · Método LSF', s: 10, c: 20, l: 10, price: 5200, validityDays: 30, weeks: '10 a 12 semanas' },
+  IVY_CARE: { key: 'IVY_CARE', label: 'IVY Care (Sesiones sueltas)', headerRight: 'IVY CARE', sub: 'Programa a Medida · Sesiones Sueltas', s: 4, c: 4, l: 4, price: 1940, validityDays: 30, weeks: 'Según indicación' },
+  REGENERATIVE_3: { key: 'REGENERATIVE_3', label: 'Medicina Regenerativa (Plan Anual 3 Etapas)', headerRight: 'MEDICINA REGENERATIVA', sub: 'Células madre mesenquimales de médula ósea', s: 0, c: 0, l: 0, price: 0, validityDays: 10, weeks: 'Un año, en tres etapas' },
+  ONCOLOGY: { key: 'ONCOLOGY', label: 'Terapia Oncológica Sinérgica', headerRight: 'TERAPIA ONCOLÓGICA SINÉRGICA', sub: 'Medicina Integrativa y Funcional · Etapa 1', s: 40, c: 0, l: 0, price: 14800, validityDays: 7, weeks: '4 meses, coordinada con quimioterapia' }
+};
+
+function calcLsfSuggestedPrice(progKey, s, c, l) {
+  const sn = Math.max(0, Number(s) || 0);
+  const cn = Math.max(0, Number(c) || 0);
+  const ln = Math.max(0, Number(l) || 0);
+  if (progKey === 'BASE' && sn === 6 && cn === 10 && ln === 6) return 3300;
+  if (progKey === 'BALANCE' && sn === 10 && cn === 10 && ln === 10) return 4750;
+  if (progKey === 'FULL' && sn === 10 && cn === 20 && ln === 10) return 5200;
+  if ((progKey === 'SIGNATURE' || progKey === 'SIGNATURE_SCT') && sn === 16 && cn === 30 && ln === 16) return 8300;
+  if (progKey === 'ONCOLOGY' && sn === 40 && cn === 0 && ln === 0) return 14800;
+  const sueroUnit = sn <= 3 ? 385 : 350;
+  const camUnit = cn >= 20 ? 50 : cn >= 10 ? 55 : cn >= 5 ? 60 : 65;
+  const luzUnit = (progKey === 'SIGNATURE' || progKey === 'SIGNATURE_SCT') ? 75 : 70;
+  return Math.round(sn * sueroUnit + cn * camUnit + ln * luzUnit);
+}
+
+function calcLsf3Installments(total, surchargePct = 10) {
+  const t = Math.max(0, Number(total) || 0);
+  const financed = Math.round(t * (1 + Number(surchargePct || 0) / 100));
+  const c2 = Math.round((financed * 0.256) / 10) * 10;
+  const c3 = c2;
+  const c1 = financed - c2 - c3;
+  return { financed, c1, c2, c3 };
+}
+
 function isMattioliBrand() {
   const wsId = S.supportMode?.id || S.session?.user?.workspaceId || S.data?.workspace?.id || '';
   const wsName = S.data?.workspace?.name || '';
@@ -7345,138 +7380,204 @@ function printQuoteDocument(id) {
 
   if (isMattioliBrand()) {
     const cleanPNotes = (p?.notes && !/importado desde|gohighlevel|\bghl\b/i.test(p.notes)) ? p.notes : '';
-    const motCons = meta.motivoConsulta || meta.clinicalContext || cleanPNotes || 'Evaluación clínica integral y recuperación funcional.';
-    const diags = meta.diagnosticos || p?.medicalHistory?.pathological || 'En evaluación funcional integrativa.';
-    const meds = meta.medicacionActual || p?.medicalHistory?.medications || 'Sin medicación crónica declarada.';
-    const ests = meta.estudiosResumen || 'Evaluación clínica basal y estudios solicitados en Historia Clínica.';
-    const objMain = meta.objetivoPrincipal || 'Sentirte bien en tu cuerpo y con vos misma: menos síntomas, más energía sostenida y mejor regulación del sistema nervioso.';
+    const progKey = meta.lsfProgram || 'SIGNATURE';
+    const progDef = LSF_PROGRAMS[progKey] || LSF_PROGRAMS.SIGNATURE;
+    const isFem = (meta.gender || 'femenino') !== 'masculino';
+    const docDe = isFem ? 'Documento de la paciente' : 'Documento del paciente';
+    const juntas = isFem ? 'juntas' : 'juntos';
+    const acomp = isFem ? 'acompañada' : 'acompañado';
+    const sCnt = Number(meta.sueros ?? 16);
+    const cCnt = Number(meta.camaras ?? 20);
+    const lCnt = Number(meta.luz ?? 16);
+    const motCons = meta.motivoConsulta || meta.clinicalContext || cleanPNotes || '';
+    const diags = meta.diagnosticos || (p?.medicalHistory?.pathological && p.medicalHistory.pathological !== 'Sin patologías crónicas declaradas.' ? p.medicalHistory.pathological : '');
+    const meds = meta.medicacionActual || p?.medicalHistory?.medications || '';
+    const ests = meta.estudiosResumen || '';
+    const objMain = meta.objetivoPrincipal || 'Volver a sentirte bien en tu cuerpo: menos síntomas, más energía sostenida y mejor regulación del sistema nervioso.';
+    const inst3 = calcLsf3Installments(total, surchargePct);
     const fmtCurr = (val) => curr === 'USD' ? `USD ${Number(val).toLocaleString('es-AR')}` : `$${Number(val).toLocaleString('es-AR')}`;
+    const sclCode = (sCnt || cCnt || lCnt) ? `${sCnt} · ${cCnt} · ${lCnt} — Etapa 1` : (meta.stageSubtitle || progDef.sub);
+    const showConsentClause = meta.consentSigned !== 'si';
+    const isRegen = progKey === 'REGENERATIVE_3';
+    const isOnco = progKey === 'ONCOLOGY';
+    const isSct = progKey === 'SIGNATURE_SCT' || meta.sct === true;
 
-    win.document.write(`<!doctype html><html lang="es"><head><meta charset="utf-8"><title>${esc(qt.title || 'Programa Signature')} · ${esc(nameOf(p))}</title>
+    const fichaRows = [
+      p?.birthDate || p?.dni ? ['Edad · DNI', `${p?.birthDate ? `${calcAge(p.birthDate)} años` : ''}${p?.birthDate && p?.dni ? ' · ' : ''}${p?.dni ? `DNI ${p.dni}` : ''}`] : null,
+      motCons ? ['Motivo de consulta', motCons] : null,
+      diags ? [isOnco ? 'Diagnósticos de trabajo' : 'Diagnósticos', diags] : null,
+      meds ? ['Medicación actual', meds] : null,
+      ests ? ['Estudios', ests] : null,
+      ['Médica tratante', 'Dra. Maria Jose Mattioli — M.N. 100.330']
+    ].filter(Boolean);
+
+    win.document.write(`<!doctype html><html lang="es"><head><meta charset="utf-8"><title>${esc(qt.title || progDef.label)} · ${esc(nameOf(p))}</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@600;700&family=Nunito+Sans:ital,wght@0,400;0,600;0,700;1,400&display=swap" rel="stylesheet">
     <style>
-      body{font-family:Georgia,"Times New Roman",serif;color:#1e293b;margin:0;padding:24px;background:#eef2f1;line-height:1.55}
-      .sans{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Arial,sans-serif}
+      @page{size:A4;margin:18mm 21mm}
+      body{font-family:'Nunito Sans',system-ui,-apple-system,sans-serif;color:#2B2B2B;margin:0;padding:24px;background:#eef2f1;font-size:10pt;line-height:1.55}
+      .serif{font-family:'Cinzel',Georgia,serif}
       .actions{max-width:820px;margin:0 auto 14px;display:flex;justify-content:space-between;align-items:center}
-      .btn{padding:10px 18px;border-radius:8px;border:none;background:#0d6e66;color:#fff;font-weight:700;cursor:pointer;font-size:13px;font-family:system-ui}
-      .page{max-width:820px;margin:0 auto 24px;background:#fff;padding:38px 46px 32px;border-top:5px solid #0d6e66;box-shadow:0 8px 28px rgba(13,110,102,0.08)}
-      .m-head{display:flex;justify-content:space-between;align-items:flex-start;border-bottom:1px solid #cbd5e1;padding-bottom:16px;margin-bottom:20px}
-      .m-brand-left{display:flex;align-items:center;gap:12px}
-      .m-title-main{text-align:center;margin:14px 0 18px}
-      .m-title-main h1{margin:0;color:#0d6e66;font-size:24px;letter-spacing:1.2px;font-weight:700}
-      .m-title-main .sub{color:#b8864b;font-size:13px;font-weight:700;letter-spacing:0.8px;margin-top:4px;text-transform:uppercase}
-      .m-title-main .meth{color:#64748b;font-size:11.5px;margin-top:3px}
-      table.ficha{width:100%;border-collapse:collapse;margin:14px 0 22px;font-size:12.5px}
-      table.ficha th{background:#0d6e66;color:#fff;text-align:left;padding:9px 12px;font-family:system-ui;font-size:11.5px;letter-spacing:0.6px;text-transform:uppercase}
-      table.ficha td{padding:9px 12px;border-bottom:1px solid #e2e8f0;vertical-align:top}
-      table.ficha tr:nth-child(even) td{background:#f1f6f5}
-      table.ficha td.lbl{width:170px;font-weight:700;color:#334155;font-family:system-ui}
-      .sec-h{color:#0d6e66;font-size:14px;font-weight:700;letter-spacing:0.6px;text-transform:uppercase;border-bottom:1.5px solid #b8864b;padding-bottom:4px;margin:22px 0 10px}
-      .sand-box{background:#f7f1e8;border-left:3.5px solid #b8864b;padding:13px 16px;margin:12px 0;font-size:12.5px}
-      .rose-box{background:#fdf3ef;border-left:3.5px solid #b8864b;padding:12px 16px;margin:14px 0;font-size:12px;color:#475569}
-      ul.clean{margin:8px 0 14px 18px;padding:0;font-size:12.5px}
-      ul.clean li{margin-bottom:5px}
-      .pay-card{display:flex;justify-content:space-between;align-items:center;border:1.5px solid #0d6e66;border-radius:6px;padding:12px 16px;margin-bottom:10px;background:#fff}
-      .pay-left{display:flex;align-items:center;gap:12px}
-      .sq{width:16px;height:16px;border:1.5px solid #64748b;flex-shrink:0}
-      .mattioli-doc-footer{margin-top:28px;padding-top:12px;border-top:1px solid #cbd5e1;text-align:center;font-family:system-ui;font-size:10.5px;color:#64748b;line-height:1.5}
-      @media print{.actions{display:none}body{background:#fff;padding:0}.page{box-shadow:none;margin:0;page-break-after:always}}
+      .btn{padding:10px 18px;border-radius:8px;border:none;background:#006666;color:#fff;font-weight:700;cursor:pointer;font-size:13px}
+      .page{max-width:820px;margin:0 auto 24px;background:#fff;padding:34px 44px 28px;border-top:5px solid #006666;box-shadow:0 8px 28px rgba(0,102,102,0.08)}
+      .m-head{display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid #CBD5D2;padding-bottom:16px;margin-bottom:18px;gap:16px}
+      .m-head-right{border-left:1px solid #CBD5D2;padding-left:20px;text-align:right;min-width:210px}
+      .m-title-main{text-align:center;margin:10px 0 18px}
+      .m-title-main h1{margin:0;color:#006666;font-size:21px;letter-spacing:1.3px;font-weight:700;text-transform:uppercase}
+      .m-title-main .sub{color:#CC9966;font-size:12.5px;font-weight:700;letter-spacing:0.8px;margin-top:4px;text-transform:uppercase}
+      .m-title-main .meth{color:#6B6B6B;font-size:11px;margin-top:3px}
+      table.ficha{width:100%;border-collapse:collapse;margin:12px 0 20px;font-size:9.5pt}
+      table.ficha th{background:#006666;color:#fff;text-align:left;padding:8px 12px;font-size:9.5pt;letter-spacing:0.6px;text-transform:uppercase}
+      table.ficha td{padding:8px 12px;border:1px solid #D9E2E0;vertical-align:top}
+      table.ficha td.lbl{width:175px;background:#EDF3F1;color:#3A4A48;font-weight:700}
+      .sec-h{font-family:'Cinzel',Georgia,serif;color:#006666;font-size:12pt;font-weight:700;letter-spacing:0.6px;text-transform:uppercase;border-bottom:1.2px solid #CC9966;padding-bottom:4px;margin:20px 0 10px}
+      p.just{text-align:justify;margin:0 0 10px}
+      .cream-box{background:#FBF7F1;border-left:3.5px solid #CC9966;padding:12px 16px;margin:10px 0 14px;font-size:9.5pt}
+      .mint-box{background:#E8F5EE;border-left:3.5px solid #006666;padding:12px 16px;margin:10px 0 14px;font-size:9.5pt}
+      .peach-box{background:#F7ECDE;border-left:3.5px solid #CC9966;padding:12px 16px;margin:14px 0;font-size:9pt;color:#2B2B2B}
+      ul.gold-list{margin:8px 0 14px 18px;padding:0;font-size:9.5pt;list-style:none}
+      ul.gold-list li{position:relative;padding-left:14px;margin-bottom:5px}
+      ul.gold-list li::before{content:"•";color:#CC9966;font-weight:900;position:absolute;left:0}
+      .total-bar{display:flex;justify-content:space-between;align-items:baseline;border-top:1.5px solid #CC9966;border-bottom:1.5px solid #CC9966;padding:10px 0;margin:14px 0 18px}
+      .pay-card{display:flex;justify-content:space-between;align-items:center;border:1px solid #D9E2E0;border-left:4px solid #006666;padding:12px 16px;margin-bottom:10px;background:#FBF7F1}
+      .pay-card.alt{border-left-color:#CC9966;background:#fff}
+      .sq{width:15px;height:15px;border:1.5px solid #6B6B6B;flex-shrink:0;background:#fff}
+      .mattioli-doc-footer{margin-top:26px;padding-top:10px;border-top:1px solid #CBD5D2;text-align:center;font-size:8.5pt;color:#006666;line-height:1.5}
+      @media print{.actions{display:none}body{background:#fff;padding:0}.page{box-shadow:none;margin:0;padding:0;border-top:4px solid #006666}}
     </style></head><body>
-    <div class="actions sans">
-      <span style="font-size:12.5px;color:#475569;font-weight:600">Programa Signature · Dra. Maria Jose Mattioli · ${esc(qNum)}</span>
+    <div class="actions">
+      <span style="font-size:12.5px;color:#3A4A48;font-weight:600">${esc(progDef.label)} · Dra. Maria Jose Mattioli · ${esc(qNum)}</span>
       <button class="btn" onclick="window.print()">Imprimir / Descargar PDF</button>
     </div>
     <div class="page">
       <div class="m-head">
         <div>
-          <div class="m-brand-left">
-            ${MATTIOLI_LOGO_SVG}
-          </div>
-          <div class="sans" style="font-size:10.5px;color:#64748b;margin-top:4px">Buenos Aires · Argentina</div>
+          ${MATTIOLI_LOGO_SVG}
+          <div style="font-size:8.5pt;color:#6B6B6B;margin-top:3px">Buenos Aires · Argentina</div>
         </div>
-        <div style="text-align:right">
-          <div style="font-size:20px;color:#b8864b;letter-spacing:1.2px;font-weight:700">SIGNATURE</div>
-          <div class="sans" style="font-size:11.5px;color:#b8864b;font-weight:600">${esc(meta.stageSubtitle || 'ETAPA 1 · PROGRAMA INTENSIVO')}</div>
+        <div class="m-head-right">
+          <div class="serif" style="font-size:17pt;color:#CC9966;font-weight:700;letter-spacing:1px">${esc(progDef.headerRight)}</div>
+          <div style="font-size:9.5pt;color:#CC9966;font-weight:700">${esc(isRegen ? '3 etapas — plan anual' : isOnco ? 'Etapa 1 · 4 meses' : sclCode)}</div>
         </div>
       </div>
 
       <div class="m-title-main">
-        <h1>${esc(qt.title || 'PROGRAMA SIGNATURE')}</h1>
-        <div class="sub sans">${esc(meta.stageSubtitle || 'ETAPA 1 · PROGRAMA INTENSIVO')}</div>
-        <div class="meth sans">Método LSF Healthspan® · Documento del/la paciente</div>
+        <h1 class="serif">${esc(isRegen ? 'Plan Anual de Medicina Regenerativa' : isOnco ? 'Plan de Tratamiento' : (qt.title || 'Programa Signature'))}</h1>
+        <div class="sub">${esc(isRegen ? 'Células madre mesenquimales de médula ósea' : isOnco ? 'Medicina Integrativa y Funcional' : (meta.stageSubtitle || progDef.sub))}</div>
+        <div class="meth">Método LSF Healthspan® · ${docDe}</div>
       </div>
 
-      <table class="ficha sans">
+      <table class="ficha">
         <thead><tr><th>PACIENTE</th><th>${esc(nameOf(p)).toUpperCase()}</th></tr></thead>
         <tbody>
-          <tr><td class="lbl">Edad · DNI</td><td>${esc(patientAge)} · DNI ${esc(p?.dni || '—')}</td></tr>
-          <tr><td class="lbl">Motivo de consulta</td><td>${esc(motCons)}</td></tr>
-          <tr><td class="lbl">Diagnósticos</td><td>${esc(diags)}</td></tr>
-          <tr><td class="lbl">Medicación actual</td><td>${esc(meds)}</td></tr>
-          <tr><td class="lbl">Estudios</td><td>${esc(ests)}</td></tr>
-          <tr><td class="lbl">Médica tratante</td><td>Dra. Maria Jose Mattioli — M.N. 100.330</td></tr>
+          ${isRegen ? `
+            <tr><td class="lbl">Programa</td><td>3 aplicaciones de células madre autólogas a partir de una sola extracción de médula ósea</td></tr>
+            <tr><td class="lbl">Vía de aplicación</td><td>Sistémica (intravenosa) / local según indicación médica</td></tr>
+            <tr><td class="lbl">Duración</td><td>Un año, en tres etapas</td></tr>
+            <tr><td class="lbl">Lugar del procedimiento</td><td>Sanatorio Otamendi y Miroli</td></tr>
+            <tr><td class="lbl">Equipo</td><td>Dra. Maria Jose Mattioli junto con el equipo de Medicina Regenerativa de los Dres. Carlos Marchese y Rolando Rivera</td></tr>
+            <tr><td class="lbl">Médica tratante</td><td>Dra. Maria Jose Mattioli — M.N. 100.330</td></tr>
+          ` : fichaRows.map(([k, v]) => `<tr><td class="lbl">${esc(k)}</td><td>${esc(v)}</td></tr>`).join('')}
         </tbody>
       </table>
 
-      <div class="sec-h">Por qué una etapa intensiva</div>
-      <p class="sans" style="font-size:12.5px;text-align:justify;margin:0 0 12px">${esc(meta.rationale)}</p>
-
-      <div class="sec-h">Qué buscamos</div>
-      <div class="sand-box sans"><b>Objetivo principal.</b> ${esc(objMain)}</div>
-      <ul class="clean sans">
-        ${(meta.objectives || []).map(o => `<li>${esc(o)}</li>`).join('')}
-      </ul>
-
-      <div class="sec-h">Qué incluye tu programa</div>
-      <div class="sand-box sans">
-        <ul class="clean" style="margin:0 0 0 16px">
-          ${items.map(it => `<li><b>${Number(it.quantity || 1)}</b> × ${esc(it.description)}</li>`).join('')}
-          <li>Seguimiento médico personalizado y monitoreo de variabilidad de frecuencia cardíaca (Polar H10) en cada sesión</li>
-          <li>Plan alimentario antiinflamatorio y suplementación ordenada · Horarios reservados y sin vencimiento</li>
-        </ul>
-      </div>
-
-      <div class="sec-h">Cómo se organiza la etapa y acompañamiento</div>
-      <p class="sans" style="font-size:12.5px;margin:0 0 8px"><b>Organización:</b> ${esc(meta.schedulePlan)}</p>
-      <p class="sans" style="font-size:12.5px;margin:0 0 14px"><b>Acompañamiento:</b> ${esc(meta.accompaniment)}</p>
-
-      <div class="sec-h" style="margin-top:26px">Presupuesto · Inversión del Programa</div>
-      <div style="display:flex;justify-content:space-between;align-items:baseline;border-bottom:1.5px solid #b8864b;padding-bottom:8px;margin-bottom:14px">
-        <strong class="sans" style="color:#0d6e66;font-size:14px">INVERSIÓN DEL PROGRAMA</strong>
-        <span style="font-size:24px;color:#b8864b;font-weight:700">${esc(fmtCurr(total))}</span>
-      </div>
-
-      <div class="sec-h">Formas de pago</div>
-      <p class="sans" style="font-size:11.5px;color:#64748b;margin:0 0 10px">Marcá con una cruz la opción elegida.</p>
-      <div class="pay-card sans">
-        <div class="pay-left">
-          <div class="sq"></div>
-          <div><b style="color:#0d6e66;font-size:13px">Pago total del programa</b><div style="font-size:11.5px;color:#64748b">Pago único al inicio del tratamiento</div></div>
+      ${isRegen ? `
+        <div class="sec-h">Por qué un plan anual</div>
+        <p class="just">Este plan ordena en un año las tres aplicaciones que salen de una sola extracción, para que tu cuerpo reciba las células en el momento justo y los cambios se consoliden. Entre una etapa y otra seguimos trabajando ${juntas} para que llegues a cada aplicación en las mejores condiciones y sostengas lo que vas ganando.</p>
+        <div class="sec-h">Cómo es el tratamiento</div>
+        <p class="just"><b style="color:#006666">El origen de las células.</b> Se obtienen por aspirado de médula ósea del esternón, una técnica menos cruenta que la extracción tradicional de cresta ilíaca.</p>
+        <p class="just"><b style="color:#006666">En su propio entorno.</b> Las células se aplican junto con plasma de tu propia médula ósea, aportando más factores de crecimiento.</p>
+        <p class="just"><b style="color:#006666">Tres aplicaciones, una extracción.</b> La primera se hace en el mismo acto. Una parte se expande y criopreserva en laboratorio para la segunda y tercera aplicación.</p>
+        <div class="sec-h">Tu año en tres etapas</div>
+        <table class="ficha"><thead><tr><th>Etapa</th><th>Qué se hace</th></tr></thead><tbody>
+          <tr><td class="lbl">Etapa 1<br><span style="font-weight:400;color:#6B6B6B">Extracción y 1ª aplicación</span></td><td>Aspirado de médula ósea del esternón y primera aplicación con células frescas en Sanatorio Otamendi y Miroli.</td></tr>
+          <tr><td class="lbl">Etapa 2<br><span style="font-weight:400;color:#6B6B6B">2ª aplicación</span></td><td>Aplicación con células expandidas y crioconservadas según tu evolución.</td></tr>
+          <tr><td class="lbl">Etapa 3<br><span style="font-weight:400;color:#6B6B6B">3ª aplicación</span></td><td>Última aplicación con células expandidas. Cierre del plan y balance de resultados.</td></tr>
+        </tbody></table>
+      ` : isOnco ? `
+        <div class="sec-h">Por qué esta etapa</div>
+        <p class="just">Este tratamiento está diseñado para acompañarte de manera integral en el proceso oncológico que estás atravesando. Trabajo sobre el metabolismo de la célula tumoral, el estrés oxidativo y la inflamación crónica, y sobre lo que necesitás para atravesar la quimioterapia en las mejores condiciones.</p>
+        <div class="sec-h">Qué buscamos</div>
+        <div class="cream-box"><b style="color:#006666">Objetivo principal.</b> ${esc(objMain)}</div>
+        <ul class="gold-list">${(meta.objectives || ['Recuperar peso y masa muscular', 'Ordenar el intestino y volver a comer bien', `Sentirte ${acomp} durante todo el proceso`]).map(o => `<li>${esc(o)}</li>`).join('')}</ul>
+        <div class="sec-h">Las cinco partes del tratamiento</div>
+        <p class="just"><b style="color:#006666">Terapia metabólica intravenosa.</b> ${sCnt} sesiones en ayunas con control de glucemia y cetonas, combinando nutrientes celulares específicos por vía IV.</p>
+        <p class="just"><b style="color:#006666">Fármacos reposicionados e hipertermia con sauna seco.</b> Indicados de forma individual y coordinados con tu quimioterapia.</p>
+        <p class="just"><b style="color:#006666">Alimentación oncológica, suplementación y ejercicio.</b> Plan cetogénico oncológico adaptado a tu energía.</p>
+      ` : `
+        <div class="sec-h">Por qué una etapa intensiva</div>
+        <p class="just">${esc(meta.rationale)}</p>
+        <div class="sec-h">Qué buscamos</div>
+        <div class="cream-box"><b style="color:#006666">Objetivo principal.</b> ${esc(objMain)}</div>
+        <ul class="gold-list">${(meta.objectives || []).map(o => `<li>${esc(o)}</li>`).join('')}</ul>
+        <div class="sec-h">Qué incluye tu programa</div>
+        <div class="cream-box">
+          <ul class="gold-list" style="margin:0">
+            ${sCnt ? `<li>${sCnt} sesiones de sueroterapia intravenosa, con fórmulas escritas para vos y ajustadas a lo largo del programa</li>` : ''}
+            ${cCnt ? `<li>${cCnt} sesiones de cámara hiperbárica a 1,45 ATA</li>` : ''}
+            ${lCnt ? `<li>${lCnt} sesiones de fotobiomodulación total body (luz roja e infrarroja)</li>` : ''}
+            ${progKey !== 'IVY_CARE' ? `<li>1 consulta médica mensual de reevaluación</li>` : ''}
+            ${(progKey === 'SIGNATURE' || isSct) ? `<li>Variabilidad de la frecuencia cardíaca con Polar H10 en cada sesión, al inicio y al final, y regulación homeostática guiada por VFC</li><li>Horarios reservados, acompañamiento del equipo asistencial y contacto directo con el consultorio</li>` : ''}
+            ${isSct ? `<li>Preparación y línea de base para la terapia con células madre</li>` : ''}
+            <li>Plan alimentario antiinflamatorio y suplementación ordenada · Sin vencimiento: las sesiones no se pierden</li>
+          </ul>
         </div>
-        <div style="text-align:right"><b style="color:#0d6e66;font-size:16px">${esc(fmtCurr(total))}</b><div style="font-size:10.5px;color:#64748b">pago único</div></div>
+        <div class="sec-h">Las tres terapias</div>
+        <p class="just">Se potencian entre sí. En cada jornada siguen siempre el mismo orden: cámara, luz roja y suero, para que una prepare el terreno de la siguiente.</p>
+        <p class="just"><b style="color:#006666">Cámara hiperbárica.</b> Una hora respirando oxígeno a 1,45 ATA en cabina presurizada; mejora el rendimiento mitocondrial y favorece la reparación tisular.</p>
+        <p class="just"><b style="color:#006666">Fotobiomodulación.</b> Treinta minutos de luz roja e infrarroja cercana para producir energía celular, modular el sistema nervioso y mejorar el descanso.</p>
+        <p class="just"><b style="color:#006666">Sueroterapia intravenosa.</b> Entre 60 y 90 minutos de infusión en sillón cómodo; nutrición celular de precisión que saltea la digestión.</p>
+        ${isSct ? `<div class="sec-h">La base para la terapia con células madre</div><p class="just">Este programa es también el primer paso hacia la terapia con células madre mesenquimales autólogas. Llegar con la inflamación baja y las mitocondrias funcionando crea un terreno más favorable, y los registros de estas semanas son la línea de base para medir después tu respuesta.</p>` : ''}
+        <div class="sec-h">Cómo se organiza y cómo te acompaño</div>
+        <p class="just">${esc(meta.schedulePlan)}</p>
+        <p class="just">${esc(meta.accompaniment)}</p>
+      `}
+
+      <div class="sec-h" style="margin-top:22px">Presupuesto</div>
+      <div style="text-align:center;color:#CC9966;font-weight:700;font-size:11pt;text-transform:uppercase">${esc(progDef.label)} · ${esc(nameOf(p))} · Buenos Aires, ${fmtDate(qt.createdAt)}</div>
+      <div class="total-bar">
+        <span class="serif" style="color:#006666;font-size:13pt;font-weight:700">INVERSIÓN DEL PROGRAMA</span>
+        <span class="serif" style="color:#CC9966;font-size:19pt;font-weight:700">${esc(fmtCurr(total))}</span>
       </div>
-      <div class="pay-card sans">
-        <div class="pay-left">
-          <div class="sq"></div>
-          <div><b style="color:#0d6e66;font-size:13px">En 3 cuotas (${surchargePct} % de recargo)</b><div style="font-size:11.5px;color:#64748b">3 cuotas mensuales de ${esc(fmtCurr(installmentAmount))}</div></div>
+
+      ${isOnco ? `
+        <div class="sec-h">Plan de pagos — 4 cuotas mensuales</div>
+        ${[1, 2, 3, 4].map(idx => {
+          const cAmt = Math.round(total / 4);
+          return `<div class="pay-card ${idx > 1 ? 'alt' : ''}"><div><b style="color:#006666">${idx}ª cuota — ${idx === 1 ? 'al inicio' : `a ${(idx - 1) * 30} días`}</b></div><b style="color:#006666;font-size:13pt">${esc(fmtCurr(cAmt))}</b></div>`;
+        }).join('')}
+      ` : isRegen ? `
+        <div class="sec-h">Formas de pago</div>
+        <div class="pay-card"><div><b style="color:#006666">Pago por etapas</b><div style="font-size:8.5pt;color:#6B6B6B">Etapa 1 · Etapa 2 · Etapa 3, saldada 24 horas antes de cada procedimiento</div></div><b style="color:#006666;font-size:13pt">${esc(fmtCurr(total))}</b></div>
+      ` : `
+        <div class="sec-h">Formas de pago</div>
+        <p style="font-size:8.5pt;color:#6B6B6B;margin:0 0 8px">Marcá con una cruz la opción elegida.</p>
+        <div class="pay-card">
+          <div style="display:flex;align-items:center;gap:12px"><div class="sq"></div><div><b style="color:#006666">Pago total del programa</b><div style="font-size:8.5pt;color:#6B6B6B">Pago único al inicio del tratamiento</div></div></div>
+          <div style="text-align:right"><b style="color:#006666;font-size:13pt">${esc(fmtCurr(total))}</b><div style="font-size:8pt;color:#6B6B6B">pago único</div></div>
         </div>
-        <div style="text-align:right"><b style="color:#0d6e66;font-size:16px">${esc(fmtCurr(totalFinanced))}</b><div style="font-size:10.5px;color:#64748b">total en 3 cuotas</div></div>
+        <div class="pay-card alt">
+          <div style="display:flex;align-items:center;gap:12px"><div class="sq"></div><div><b style="color:#006666">En 3 cuotas (${surchargePct} % de recargo)</b><div style="font-size:8.5pt;color:#6B6B6B">1ª ${esc(fmtCurr(inst3.c1))} al inicio · 2ª ${esc(fmtCurr(inst3.c2))} a 30 días · 3ª ${esc(fmtCurr(inst3.c3))} a 60 días</div></div></div>
+          <div style="text-align:right"><b style="color:#CC9966;font-size:13pt">${esc(fmtCurr(inst3.financed))}</b><div style="font-size:8pt;color:#6B6B6B">total en 3 cuotas</div></div>
+        </div>
+      `}
+
+      <div class="peach-box">
+        <b>Importante — sobre los montos.</b> Los valores están expresados en dólares (USD) y no incluyen IVA. El pago puede hacerse en dólares billete o en pesos; si es en pesos, el importe se calcula según la cotización del dólar libre (vendedor) del día de cada pago. ${meta.additionalNotes ? `<br>${esc(meta.additionalNotes)}` : ''}
       </div>
 
-      <div class="rose-box sans">
-        <b>Importante — sobre los montos.</b> Presupuesto válido hasta el ${fmtDate(qt.validUntil, true)}. ${curr === 'USD' ? 'Los valores están expresados en dólares (USD) y no incluyen IVA. El pago puede hacerse en dólares billete o en pesos según cotización del día.' : 'Valores expresados en pesos argentinos (ARS).'} ${meta.additionalNotes ? `<br>${esc(meta.additionalNotes)}` : ''}
-      </div>
-
-      <p class="sans" style="font-size:11.5px;color:#475569;margin-top:14px">
-        <b style="color:#0d6e66">Consentimiento.</b> Previo al inicio se firma un consentimiento informado (objetivos, alcances, beneficios y posibles efectos adversos).
+      <p style="font-size:8.5pt;color:#2B2B2B;margin-top:12px">
+        ${showConsentClause ? `<b style="color:#006666">Consentimiento.</b> Previo al inicio se firma un consentimiento informado (objetivos, alcances, beneficios y posibles efectos adversos). ` : ''}
+        Presupuesto válido por ${progDef.validityDays} días (hasta el ${fmtDate(qt.validUntil)}).
       </p>
 
-      <div style="margin-top:26px">
-        <div class="sans" style="font-size:11.5px;color:#475569">Con compromiso profesional,</div>
-        <div style="font-size:15px;font-weight:700;color:#0d6e66;margin-top:4px">DRA. MARIA JOSE MATTIOLI</div>
-        <div class="sans" style="font-size:11px;color:#64748b;margin-top:2px">Medicina Integrativa y Funcional · M.N. 100.330</div>
+      <div style="margin-top:20px">
+        <div style="font-size:9pt;color:#2B2B2B">Con compromiso profesional,</div>
+        <div class="serif" style="font-size:12pt;font-weight:700;color:#006666;margin-top:4px">DRA. MARIA JOSE MATTIOLI</div>
+        <div style="font-size:8.5pt;color:#6B6B6B;margin-top:2px">Medicina Integrativa y Funcional · M.N. 100.330</div>
       </div>
-
-      <div style="text-align:center;font-style:italic;font-size:11px;color:#0d6e66;margin-top:20px">
+      <div style="text-align:center;font-style:italic;font-size:8.5pt;color:#006666;margin-top:16px">
         Método LSF Healthspan® — creado por la Dra. Maria Jose Mattioli. Un método propio, exclusivo del Laboratorio de Salud Funcional.
       </div>
       ${MATTIOLI_FOOTER_HTML}
@@ -7841,9 +7942,15 @@ function quoteForm(patientId = null) {
         ${(S.data?.patients || []).map(pt => `<option value="${esc(pt.id)}" ${pt.id === p?.id ? 'selected' : ''}>${esc(nameOf(pt))} (DNI ${esc(pt.dni || '—')})</option>`).join('')}
       </select>
     </div>` +
+    selectField('Programa LSF *', 'lsfProgram', Object.values(LSF_PROGRAMS).map(pr => [pr.key, pr.label]), 'SIGNATURE', true) +
+    field('Sueros (cant.)', 'sueros', 'number', '16', 'min="0" step="1"') +
+    field('Cámaras 1,45 ATA (cant.)', 'camaras', 'number', '20', 'min="0" step="1"') +
+    field('Luz Roja (cant.)', 'luz', 'number', '16', 'min="0" step="1"') +
+    selectField('Género del paciente', 'gender', [['femenino', 'Femenino (la paciente / juntas)'], ['masculino', 'Masculino (el paciente / juntos)']], 'femenino') +
+    selectField('¿Ya firmó consentimiento?', 'consentSigned', [['no', 'No (incluir cláusula de consentimiento)'], ['si', 'Sí (solo validez del presupuesto)']], 'no') +
     selectField('Profesional responsable (Imprime firma y matrícula)', 'doctorId', (S.data.doctors || []).map(d => [d.id, `${d.name} (${d.licenseNumber || 'M.N.'})`]), S.doctor || S.data.doctors[0]?.id) +
-    field('Título del Programa / Tratamiento *', 'title', 'text', 'Programa Signature · Etapa 1 (Cámara Hiperbárica + Sueroterapia + Fotobiomodulación)', 'required maxlength="200" placeholder="Ej: Programa Signature · Etapa 1"', true) +
-    selectField('Moneda', 'currency', [['ARS', 'ARS - Pesos Argentinos'], ['USD', 'USD - Dólares Estadounidenses']], 'ARS') +
+    field('Título del Programa / Tratamiento *', 'title', 'text', 'Programa Signature · Etapa 1', 'required maxlength="200" placeholder="Ej: Programa Signature · Etapa 1"', true) +
+    selectField('Moneda', 'currency', [['USD', 'USD - Dólares Estadounidenses'], ['ARS', 'ARS - Pesos Argentinos']], isMattioliBrand() ? 'USD' : 'ARS') +
     field('Bonificación / Descuento (%)', 'discount', 'number', '0', 'min="0" max="100" step="1"') +
     field('Recargo Plan 3 Cuotas (%)', 'surchargePercent', 'number', '10', 'min="0" max="100" step="1"') +
     field('Fecha de Validez', 'validUntil', 'date', plusDays(dateKey(), 15), 'required') +
@@ -7959,6 +8066,51 @@ function quoteForm(patientId = null) {
       syncPatientFields(pat);
     });
 
+    const syncLsfCatalog = () => {
+      const pk = $('#field-lsfProgram')?.value || 'SIGNATURE';
+      const pr = LSF_PROGRAMS[pk] || LSF_PROGRAMS.SIGNATURE;
+      if ($('#field-sueros')) $('#field-sueros').value = pr.s;
+      if ($('#field-camaras')) $('#field-camaras').value = pr.c;
+      if ($('#field-luz')) $('#field-luz').value = pr.l;
+      if ($('#field-title')) $('#field-title').value = pk === 'SIGNATURE' ? 'Programa Signature' : pk === 'SIGNATURE_SCT' ? 'Programa Signature · SCT' : pr.label;
+      if ($('#field-stageSubtitle')) $('#field-stageSubtitle').value = pr.sub;
+      if ($('#field-validUntil')) $('#field-validUntil').value = plusDays(dateKey(), pr.validityDays || 7);
+      const sugPrice = pr.price || calcLsfSuggestedPrice(pk, pr.s, pr.c, pr.l);
+      const firstPrice = container?.querySelector('.quote-item-row .quote-price');
+      const firstQty = container?.querySelector('.quote-item-row .quote-qty');
+      const firstDesc = container?.querySelector('.quote-item-row .quote-desc');
+      if (firstDesc && firstQty && firstPrice && sugPrice > 0) {
+        firstDesc.value = `${pr.label} (${pr.s} Sueros / ${pr.c} Cámaras / ${pr.l} Luz Roja)`;
+        firstQty.value = 1;
+        firstPrice.value = sugPrice;
+        container.querySelectorAll('.quote-item-row').forEach((r, idx) => { if (idx > 0) r.remove(); });
+        updateSubtotals();
+      }
+    };
+
+    const recalcFromScl = () => {
+      const pk = $('#field-lsfProgram')?.value || 'SIGNATURE';
+      const s = Number($('#field-sueros')?.value || 0);
+      const c = Number($('#field-camaras')?.value || 0);
+      const l = Number($('#field-luz')?.value || 0);
+      const sug = calcLsfSuggestedPrice(pk, s, c, l);
+      const firstPrice = container?.querySelector('.quote-item-row .quote-price');
+      const firstQty = container?.querySelector('.quote-item-row .quote-qty');
+      const firstDesc = container?.querySelector('.quote-item-row .quote-desc');
+      if (firstDesc && firstQty && firstPrice && container.children.length === 1) {
+        firstDesc.value = `${(LSF_PROGRAMS[pk] || LSF_PROGRAMS.SIGNATURE).label} (${s} Sueros / ${c} Cámaras / ${l} Luz Roja)`;
+        firstQty.value = 1;
+        firstPrice.value = sug;
+        updateSubtotals();
+      }
+    };
+
+    $('#field-lsfProgram')?.addEventListener('change', syncLsfCatalog);
+    $('#field-sueros')?.addEventListener('input', recalcFromScl);
+    $('#field-camaras')?.addEventListener('input', recalcFromScl);
+    $('#field-luz')?.addEventListener('input', recalcFromScl);
+    if (isMattioliBrand()) syncLsfCatalog();
+
     const setProgramPreset = (preset) => {
       const patId = $('#field-patientId')?.value;
       const curPat = patId ? patientBy(patId) : null;
@@ -8000,7 +8152,17 @@ function quoteForm(patientId = null) {
       const recSummary = patRecords.map(r => `${r.problem || r.title || ''}: ${r.content?.subjective || r.content?.assessment || r.content?.notes || ''}`).join(' | ');
       if (btnEl) { btnEl.disabled = true; btnEl.textContent = 'Redactando con IA...'; }
       try {
-        const prompt = `Redacta una Memoria Descriptiva médica empática y clara para el Programa Signature de ${nameOf(curPat)} (DNI ${curPat?.dni || '—'}). Antecedentes: ${curMh.pathological || 'sin datos'}. Medicación: ${curMh.medications || 'sin datos'}. Alergias: ${curMh.allergies || 'ninguna'}. Registros recientes: ${recSummary || 'primera consulta'}. Devuelve SOLO un JSON válido con las claves: motivoConsulta, diagnosticos, medicacionActual, estudiosResumen, objetivoPrincipal, rationale, objectives (array de 4 strings), schedulePlan.`;
+        const pk = $('#field-lsfProgram')?.value || 'SIGNATURE';
+        const pr = LSF_PROGRAMS[pk] || LSF_PROGRAMS.SIGNATURE;
+        const s = $('#field-sueros')?.value || pr.s;
+        const c = $('#field-camaras')?.value || pr.c;
+        const l = $('#field-luz')?.value || pr.l;
+        const gen = $('#field-gender')?.value || 'femenino';
+        const prompt = `Sos la asistente de presupuestos del Laboratorio de Salud Funcional (Dra. Maria Jose Mattioli, Metodo LSF Healthspan).
+Programa: ${pr.label} (${s} sueros, ${c} camaras 1.45 ATA, ${l} fotobiomodulaciones). Genero: ${gen}.
+Paciente: ${nameOf(curPat)} (DNI ${curPat?.dni || '—'}). Antecedentes: ${curMh.pathological || 'sin datos'}. Medicacion: ${curMh.medications || 'sin datos'}. Alergias: ${curMh.allergies || 'ninguna'}. Registros recientes: ${recSummary || 'primera consulta'}.
+REGLAS ESTRICTAS: Primera persona singular (yo), "Maria Jose Mattioli" SIN acentos. NUNCA menciones precios por terapia, formulas, activos, ANMAT ni traumas/abuso/conflictos familiares (suaviza a "estres sostenido" e indicalo en "suavizado").
+Devuelve SOLO un JSON valido con: motivoConsulta, diagnosticos, medicacionActual, estudiosResumen, objetivoPrincipal, rationale, objectives (array de 5 a 7 strings cortos en positivo), schedulePlan, suavizado.`;
         const res = await api('/api/copilot', 'POST', { text: prompt });
         const raw = String(res?.answer || '');
         const jsonMatch = raw.match(/\{[\s\S]*\}/);
@@ -11034,6 +11196,13 @@ document.addEventListener('submit', async e => {
           .filter(Boolean);
         const serializedNotes = JSON.stringify({
           type: 'SIGNATURE_PROGRAM',
+          lsfProgram: b.lsfProgram || 'SIGNATURE',
+          sueros: Number(b.sueros ?? 16),
+          camaras: Number(b.camaras ?? 20),
+          luz: Number(b.luz ?? 16),
+          gender: b.gender || 'femenino',
+          consentSigned: b.consentSigned || 'no',
+          sct: b.lsfProgram === 'SIGNATURE_SCT',
           stageSubtitle: b.stageSubtitle || 'ETAPA 1 · PROGRAMA INTENSIVO',
           motivoConsulta: b.motivoConsulta || '',
           diagnosticos: b.diagnosticos || '',

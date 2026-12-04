@@ -1149,12 +1149,40 @@
 }
 
 @media (max-width: 640px) {
+  .portal-header {
+    padding: max(8px, env(safe-area-inset-top)) 14px 10px;
+    position: relative;
+  }
   .portal-header-inner {
+    height: auto;
+    min-height: 52px;
     flex-wrap: wrap;
+    gap: 10px;
   }
   .portal-user-meta {
     width: 100%;
     justify-content: space-between;
+    padding-top: 8px;
+    border-top: 1px solid rgba(255, 255, 255, 0.12);
+    color: #eef8ed;
+  }
+  .portal-user-info {
+    text-align: left;
+    flex: 1;
+  }
+  .portal-tabs-nav {
+    top: 0;
+    z-index: 35;
+  }
+  .portal-tabs-inner {
+    padding: 0 10px;
+    gap: 4px;
+  }
+  .portal-tab-btn {
+    white-space: nowrap;
+    flex-shrink: 0;
+    padding: 11px 12px;
+    font-size: 13px;
   }
   .portal-hero-box {
     padding: 18px;
@@ -1968,6 +1996,22 @@ dialog.assistant .dialog-body {
   }
   .btn {
     min-height: 38px;
+  }
+  .page-head .flex,
+  .panel-header .flex,
+  .dialog-actions {
+    width: 100%;
+    flex-wrap: wrap;
+    gap: 8px !important;
+  }
+  .dialog-actions .btn {
+    flex: 1 1 130px;
+    justify-content: center;
+  }
+  .soap-item .flex,
+  .appointment-row .flex {
+    flex-wrap: wrap;
+    gap: 8px;
   }
 }
 
