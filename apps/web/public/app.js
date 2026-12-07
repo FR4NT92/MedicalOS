@@ -3645,27 +3645,54 @@ function portalUploadDialog() {
   }, 50);
 }
 
-const CIE10_CATALOG = [
-  'E11.9 · Diabetes mellitus tipo 2',
-  'E10.9 · Diabetes mellitus tipo 1',
-  'I10 · Hipertensión arterial esencial',
-  'E66.9 · Obesidad / Sobrepeso',
-  'E78.5 · Dislipidemia / Hipercolesterolemia',
-  'E03.9 · Hipotiroidismo',
-  'E55.9 · Deficiencia de Vitamina D',
-  'R53 · Fatiga crónica / Astenia',
-  'G43.9 · Migraña / Cefalea',
-  'K58.9 · Síndrome de intestino irritable',
-  'F41.1 · Trastorno de ansiedad generalizada',
-  'G47.0 · Insomnio / Trastornos del sueño',
-  'M54.5 · Lumbalgia / Dolor lumbar',
-  'J30.4 · Rinitis alérgica',
-  'L70.0 · Acné vulgar',
-  'L98.9 · Evaluación estética / Rejuvenecimiento',
-  'Z00.0 · Control clínico preventivo',
-  'Z48.8 · Control post-operatorio',
-  'Z71.3 · Asesoramiento y vigilancia dietética (Nutrición)'
-];
+function getSpecialtyDiagnoses() {
+  const k = getClinicProfile().key;
+  if (k === 'AESTHETIC_SURGERY') {
+    return [
+      'L98.9 · Evaluación estética / Rejuvenecimiento',
+      'Z48.8 · Control post-operatorio',
+      'Z41.1 · Cirugía estética / plástica',
+      'Evaluación Pre-Quirúrgica',
+      'Aplicación de Toxina Botulínica',
+      'Relleno dérmico / Ácido Hialurónico',
+      'L91.0 · Cicatrización / Queloides',
+      'Protocolo Quirúrgico'
+    ];
+  }
+  if (k === 'NUTRITION') {
+    return [
+      'Z71.3 · Asesoramiento y vigilancia dietética (Nutrición)',
+      'E66.9 · Obesidad / Sobrepeso',
+      'E11.9 · Diabetes mellitus tipo 2',
+      'E78.5 · Dislipidemia / Hipercolesterolemia',
+      'E03.9 · Hipotiroidismo',
+      'K58.9 · Síndrome de intestino irritable',
+      'E55.9 · Deficiencia de Vitamina D',
+      'Z00.0 · Control nutricional'
+    ];
+  }
+  if (k === 'INTEGRATIVE') {
+    return [
+      'R53 · Fatiga crónica / Astenia',
+      'G47.0 · Insomnio / Trastornos del sueño',
+      'E55.9 · Deficiencia de Vitamina D',
+      'E03.9 · Hipotiroidismo',
+      'K58.9 · Síndrome de intestino irritable',
+      'Z00.0 · Control clínico preventivo',
+      'Sueroterapia / Terapia IV',
+      'Cámara Hiperbárica'
+    ];
+  }
+  return [
+    'Z00.0 · Control clínico preventivo',
+    'I10 · Hipertensión arterial esencial',
+    'E11.9 · Diabetes mellitus tipo 2',
+    'G43.9 · Migraña / Cefalea',
+    'M54.5 · Lumbalgia / Dolor lumbar',
+    'J30.4 · Rinitis alérgica',
+    'Z48.8 · Control post-operatorio'
+  ];
+}
 
 function openTelemedicineRoom(apptId) {
   const cleanId = String(apptId || '').replace(/[^a-zA-Z0-9]/g, '') || makeId().slice(0, 8);
@@ -4940,6 +4967,7 @@ function renderSpecialtyClinicalPanel(p) {
   if (prof.key === 'AESTHETIC_SURGERY') {
     const ck = mh.preopChecklist || {};
     const photos = mh.aestheticPhotos || {};
+    const treatments = Array.isArray(mh.aestheticTreatments) ? mh.aestheticTreatments : [];
     const items = [
       ['fasting', 'Ayuno pre-quirúrgico (8 hs)'],
       ['cardio', 'Apto cardiológico / ECG'],
@@ -4949,7 +4977,73 @@ function renderSpecialtyClinicalPanel(p) {
       ['implant', 'Trazabilidad de prótesis / lote']
     ];
     const doneCount = items.filter(([k]) => ck[k]).length;
+    const zones = [
+      'Tercio Superior (Frente / Glabela)',
+      'Patas de Gallo / Periocular',
+      'Tercio Medio (Pómulos / Surcos)',
+      'Labios / Peribucal',
+      'Mentón / Arco Mandibular',
+      'Cuello / Escote',
+      'Nariz (Rinoplastia / Rinomodelación)',
+      'Párpados (Blefaroplastia)',
+      'Mamas',
+      'Abdomen / Contorno Corporal',
+      'Glúteos',
+      'Otra zona'
+    ];
+    const txTypes = [
+      'Toxina Botulínica',
+      'Ácido Hialurónico / Relleno',
+      'Bioestimuladores de Colágeno',
+      'Hilos Tensores',
+      'Cirugía Facial',
+      'Cirugía Corporal / Mamaria',
+      'Láser / Peeling Médico',
+      'Otro procedimiento'
+    ];
     return `
+      <section class="panel" style="margin-bottom:14px">
+        <div class="panel-header">
+          <div>
+            <h2>Tratamientos & Zonas a Trabajar (${treatments.length})</h2>
+            <p class="panel-sub">Plan quirúrgico y procedimientos estéticos realizados o pendientes para ${esc(nameOf(p))}.</p>
+          </div>
+        </div>
+        <div class="panel-body">
+          ${treatments.length ? `
+            <div style="display:flex;flex-direction:column;gap:8px;margin-bottom:14px">
+              ${treatments.map((tx, idx) => `
+                <div class="soap-item" style="padding:10px 14px;display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap">
+                  <div>
+                    <div class="flex" style="gap:8px;align-items:center;flex-wrap:wrap">
+                      <span class="badge ${tx.status === 'DONE' ? 'green' : 'amber'}">${tx.status === 'DONE' ? 'Realizado' : 'Planificado'}</span>
+                      <strong style="font-size:13.5px;color:#15372f">${esc(tx.treatment)}</strong>
+                      <span class="badge blue">${esc(tx.zone)}</span>
+                    </div>
+                    ${tx.notes ? `<div class="tiny muted" style="margin-top:4px">${esc(tx.notes)}</div>` : ''}
+                  </div>
+                  <div class="flex" style="gap:6px">
+                    <button type="button" class="btn small" data-action="toggle-aesthetic-tx" data-id="${p.id}" data-idx="${idx}">${tx.status === 'DONE' ? 'Marcar Planificado' : 'Marcar Realizado'}</button>
+                    <button type="button" class="icon-btn" data-action="delete-aesthetic-tx" data-id="${p.id}" data-idx="${idx}" aria-label="Eliminar" style="color:#b91c1c">${icon('close', 14)}</button>
+                  </div>
+                </div>
+              `).join('')}
+            </div>
+          ` : `<div class="tiny muted" style="margin-bottom:12px">Sin tratamientos cargados aún. Agregá zonas y procedimientos abajo.</div>`}
+          <form data-form="add-aesthetic-treatment" data-id="${p.id}" style="background:#f8fbf9;border:1px solid #d5e3d8;border-radius:12px;padding:12px">
+            <div class="form-grid">
+              ${selectField('Zona anatómica a trabajar *', 'zone', zones.map(z => [z, z]), zones[0])}
+              ${selectField('Tratamiento / Procedimiento *', 'treatment', txTypes.map(t => [t, t]), txTypes[0])}
+              ${selectField('Estado', 'status', [['PLANNED', 'Planificado / A realizar'], ['DONE', 'Realizado']], 'PLANNED')}
+              ${field('Producto / Unidades / Lote / Detalle', 'notes', 'text', '', 'placeholder="Ej: Toxina 35 UI · Lote AB123"')}
+            </div>
+            <div class="dialog-actions" style="margin-top:10px">
+              <button class="btn small primary" type="submit">${icon('plus', 13)} Agregar Tratamiento / Zona</button>
+            </div>
+          </form>
+        </div>
+      </section>
+
       <section class="panel" style="margin-bottom:14px">
         <div class="panel-header">
           <div>
@@ -4973,26 +5067,45 @@ function renderSpecialtyClinicalPanel(p) {
         <div class="panel-header">
           <div>
             <h2>Estudio Comparativo Antes / Después</h2>
-            <p class="panel-sub">Registro visual Pre-Op vs. Post-Op en la historia clínica del paciente.</p>
+            <p class="panel-sub">Fotos Pre-Op vs. Post-Op con descripción clínica y dictado por voz.</p>
           </div>
         </div>
         <div class="panel-body">
-          <div class="before-after-grid">
-            <div class="ba-card">
-              <div class="between" style="margin-bottom:8px">
-                <strong>Antes (Pre-Op)</strong>
-                <button type="button" class="btn small" data-action="upload-aesthetic-photo" data-id="${p.id}" data-slot="before">${icon('upload', 12)} Subir Foto</button>
+          <form data-form="save-ba-notes" data-id="${p.id}">
+            <div class="before-after-grid">
+              <div class="ba-card">
+                <div class="between" style="margin-bottom:8px">
+                  <strong>Antes (Pre-Op)</strong>
+                  <button type="button" class="btn small" data-action="upload-aesthetic-photo" data-id="${p.id}" data-slot="before">${icon('upload', 12)} Subir Foto</button>
+                </div>
+                ${photos.before?.dataUrl ? `<img src="${photos.before.dataUrl}" alt="Antes Pre-Op" class="ba-img"><div class="tiny muted" style="margin-top:6px">Cargada: ${esc(photos.before.date || '')}</div>` : `<div class="ba-empty">Sin foto Pre-Op cargada</div>`}
+                <div style="margin-top:10px">
+                  <div class="between" style="margin-bottom:4px">
+                    <label for="ba-note-before" class="tiny muted" style="font-weight:700">Descripción Pre-Op / Plan</label>
+                    <button type="button" class="btn small" data-action="dictate-ba" data-target="ba-note-before" style="padding:3px 8px;font-size:11px">🎙️ Dictar</button>
+                  </div>
+                  <textarea id="ba-note-before" name="beforeNote" rows="3" style="width:100%;border:1px solid #cbd5e1;border-radius:8px;padding:8px;font-size:12.5px" placeholder="Describí evaluación previa, marcación o tratamiento a realizar...">${esc(photos.beforeNote || '')}</textarea>
+                </div>
               </div>
-              ${photos.before?.dataUrl ? `<img src="${photos.before.dataUrl}" alt="Antes Pre-Op" class="ba-img"><div class="tiny muted" style="margin-top:6px">Cargada: ${esc(photos.before.date || '')}</div>` : `<div class="ba-empty">Sin foto Pre-Op cargada</div>`}
-            </div>
-            <div class="ba-card">
-              <div class="between" style="margin-bottom:8px">
-                <strong>Después (Post-Op)</strong>
-                <button type="button" class="btn small primary" data-action="upload-aesthetic-photo" data-id="${p.id}" data-slot="after">${icon('upload', 12)} Subir Foto</button>
+              <div class="ba-card">
+                <div class="between" style="margin-bottom:8px">
+                  <strong>Después (Post-Op)</strong>
+                  <button type="button" class="btn small primary" data-action="upload-aesthetic-photo" data-id="${p.id}" data-slot="after">${icon('upload', 12)} Subir Foto</button>
+                </div>
+                ${photos.after?.dataUrl ? `<img src="${photos.after.dataUrl}" alt="Después Post-Op" class="ba-img"><div class="tiny muted" style="margin-top:6px">Cargada: ${esc(photos.after.date || '')}</div>` : `<div class="ba-empty">Sin foto Post-Op cargada</div>`}
+                <div style="margin-top:10px">
+                  <div class="between" style="margin-bottom:4px">
+                    <label for="ba-note-after" class="tiny muted" style="font-weight:700">Descripción Post-Op / Resultado</label>
+                    <button type="button" class="btn small" data-action="dictate-ba" data-target="ba-note-after" style="padding:3px 8px;font-size:11px">🎙️ Dictar</button>
+                  </div>
+                  <textarea id="ba-note-after" name="afterNote" rows="3" style="width:100%;border:1px solid #cbd5e1;border-radius:8px;padding:8px;font-size:12.5px" placeholder="Describí evolución post-procedimiento, retoques o resultado...">${esc(photos.afterNote || '')}</textarea>
+                </div>
               </div>
-              ${photos.after?.dataUrl ? `<img src="${photos.after.dataUrl}" alt="Después Post-Op" class="ba-img"><div class="tiny muted" style="margin-top:6px">Cargada: ${esc(photos.after.date || '')}</div>` : `<div class="ba-empty">Sin foto Post-Op cargada</div>`}
             </div>
-          </div>
+            <div class="dialog-actions" style="margin-top:12px">
+              <button class="btn primary" type="submit">${icon('check', 14)} Guardar Descripciones Antes / Después</button>
+            </div>
+          </form>
         </div>
       </section>`;
   }
@@ -6636,30 +6749,36 @@ function recordForm(amendmentId = null) {
   const inventory = S.data.inventory || [];
   const oldContent = old ? (typeof old.content === 'object' ? old.content : {}) : {};
 
-  formDialog('record', old ? 'Agregar Enmienda Médica' : 'Evolución Clínica y Registro de Tratamiento', 'Carga de sesión, editor con tablas HRV y descuento automático de inventario.',
+  const profKey = getClinicProfile().key;
+  const dxChoices = getSpecialtyDiagnoses();
+  formDialog('record', old ? 'Agregar Enmienda Médica' : 'Evolución Clínica y Registro de Tratamiento', profKey === 'AESTHETIC_SURGERY' ? 'Registro quirúrgico, estético y seguimiento post-operatorio.' : 'Carga de sesión, evolución clínica y descuento automático de inventario.',
     `<div class="omni-template-strip">
       <span style="font-size:11px;font-weight:700;color:#475569;display:flex;align-items:center;margin-right:4px">Plantillas (${esc(getClinicProfile().label)}):</span>
       ${getClinicProfile().templates.map(tpl => `<button type="button" class="omni-template-btn" data-template="${tpl.key}">${icon(tpl.icon || 'file', 12)} ${esc(tpl.label)}</button>`).join('')}
     </div>` +
     patientSelect(pid) +
-    field('Diagnóstico / Tratamiento / Problema (CIE-10 o carga manual) *', 'problem', 'text', oldContent.problem || '', 'required list="cie10-list" placeholder="Elegí del nomenclador CIE-10 o escribí un diagnóstico manual libre..."', true) +
-    `<datalist id="cie10-list">${CIE10_CATALOG.map(c => `<option value="${esc(c)}"></option>`).join('')}</datalist>` +
+    field('Diagnóstico / Tratamiento / Problema (Manual o rápido) *', 'problem', 'text', oldContent.problem || '', 'required autocomplete="off" placeholder="Escribí cualquier diagnóstico o elegí una opción rápida abajo..."', true) +
+    `<div class="form-field full" style="margin-top:-6px">
+      <div class="flex" style="gap:6px;flex-wrap:wrap">
+        ${dxChoices.map(c => `<button type="button" class="chip" data-action="pick-dx-chip" data-value="${esc(c)}" style="font-size:11.5px;padding:4px 10px">${esc(c)}</button>`).join('')}
+      </div>
+    </div>` +
     selectField('Especialidad / Área', 'specialty', [
+      ['Cirugía Plástica y Reparadora', 'Cirugía Plástica y Reparadora'],
+      ['Dermatología y Estética', 'Dermatología y Estética'],
+      ['Medicina General y Preventiva', 'Medicina General y Preventiva'],
       ['Medicina Integrativa', 'Medicina Integrativa'],
       ['Enfermería y Procedimientos', 'Enfermería y Procedimientos'],
       ['Medicina Hiperbárica', 'Medicina Hiperbárica'],
-      ['Medicina General y Preventiva', 'Medicina General y Preventiva'],
-      ['Dermatología y Estética', 'Dermatología y Estética'],
-      ['Cirugía Plástica y Reparadora', 'Cirugía Plástica y Reparadora'],
       ['Kinesiología y Fisioterapia', 'Kinesiología y Fisioterapia']
-    ], oldContent.specialty || 'Medicina Integrativa', true) +
+    ], oldContent.specialty || getClinicProfile().defaultSpecialty || 'Medicina General y Preventiva', true) +
     `<div class="form-field full">
       <div class="between" style="margin-bottom:4px">
         <label style="margin:0">Evolución Clínica y Registro de Sesión (Editor de Tablas y Texto) *</label>
         <span class="tiny muted">Edita texto y tablas directamente</span>
       </div>
       <div class="omni-editor-toolbar">
-        <button type="button" class="omni-editor-btn highlight" id="btn-insert-hrv-table">${icon('activity', 13)} Insertar Tabla HRV</button>
+        ${(profKey === 'INTEGRATIVE' || profKey === 'NUTRITION') ? `<button type="button" class="omni-editor-btn highlight" id="btn-insert-hrv-table">${icon('activity', 13)} Insertar Tabla HRV</button>` : ''}
         <button type="button" class="omni-editor-btn" id="btn-insert-table">${icon('plus', 12)} Tabla 3x3</button>
         <button type="button" class="omni-editor-btn" id="btn-add-table-row">${icon('plus', 12)} Agregar Fila</button>
         <span style="border-left:1px solid #cbd5e1;height:18px;margin:0 4px"></span>
@@ -6758,42 +6877,19 @@ function recordForm(amendmentId = null) {
       });
     });
 
-    // Voice-to-SOAP Dictation (Web Speech API)
+    // Voice-to-SOAP Dictation (Web Speech API + MediaRecorder fallback)
     const voiceBtn = $('#btn-voice-soap');
     if (voiceBtn) {
-      const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-      let recInst = null;
       voiceBtn.addEventListener('click', () => {
-        if (!SR) {
-          toast('Tu navegador no soporta dictado por voz nativo (usá Chrome o Edge).', true);
-          return;
-        }
-        if (recInst) {
-          recInst.stop();
-          recInst = null;
-          voiceBtn.textContent = '🎙️ Dictar SOAP';
-          return;
-        }
-        recInst = new SR();
-        recInst.lang = 'es-AR';
-        recInst.continuous = true;
-        recInst.interimResults = false;
-        voiceBtn.textContent = '⏹ Detener dictado';
-        recInst.onresult = (ev) => {
-          const transcript = Array.from(ev.results).slice(ev.resultIndex).map(r => r[0].transcript).join(' ').trim();
-          if (transcript && editor) {
-            editor.innerHTML += `<p>${esc(transcript)}</p>`;
+        startInlineVoiceDictation({
+          btnEl: voiceBtn,
+          idleLabel: '🎙️ Dictar SOAP',
+          onText: (transcript) => {
+            if (editor && transcript) {
+              editor.innerHTML += `<p>${esc(transcript)}</p>`;
+            }
           }
-        };
-        recInst.onerror = () => {
-          recInst = null;
-          voiceBtn.textContent = '🎙️ Dictar SOAP';
-        };
-        recInst.onend = () => {
-          recInst = null;
-          voiceBtn.textContent = '🎙️ Dictar SOAP';
-        };
-        recInst.start();
+        });
       });
     }
 
@@ -7176,42 +7272,92 @@ function vitalsDialog(patientId = null) {
   );
 }
 
-const STUDY_ORDER_PANELS = [
-  {
-    label: 'Rutina Metabólica & Medicina Integrativa',
-    text: 'Solicito:\n- Hemograma completo con recuento de plaquetas\n- Glucemia en ayunas, Insulinemia basal e Índice HOMA-IR\n- Hemoglobina glicosilada (HbA1c)\n- Hepatograma completo (GOT, GPT, FAL, GGT, Bilirrubina total y directa)\n- Función renal (Urea, Creatinina, Ionograma)\n- Perfil lipídico completo + ApoB\n- Proteína C Reactiva Ultrasensible (PCR-us) y Homocisteína'
-  },
-  {
-    label: 'Perfil Tiroideo & Vitaminas / Micronutrientes',
-    text: 'Solicito:\n- TSH, T4 Libre, T3 Libre, Anticuerpos ATPO y ATG\n- 25-OH Vitamina D total\n- Vitamina B12, Ácido Fólico y Ferritina sérica\n- Magnesio sérico / eritrocitario y Zinc sérico'
-  },
-  {
-    label: 'Perfil Hormonal Completo',
-    text: 'Solicito:\n- Cortisol matinal (08:00 hs) y DHEA-S\n- Testosterona total y libre, SHBG\n- Estradiol, FSH, LH, Prolactina'
-  },
-  {
-    label: 'Diagnóstico por Imágenes (Ecografía / Doppler)',
-    text: 'Solicito:\n- Ecografía Abdominal y Hepatobiliopancreática\n- Eco-Doppler de Vasos de Cuello\nDiag. Presuntivo: Evaluación vascular y metabólica integral.'
+function getStudyOrderPanels() {
+  const k = getClinicProfile().key;
+  if (k === 'AESTHETIC_SURGERY') {
+    return [
+      {
+        label: 'Rutina Pre-Quirúrgica Completa',
+        text: 'Solicito evaluación pre-quirúrgica:\n- Hemograma completo con recuento de plaquetas\n- Coagulograma completo (TP, KPTT, RIN)\n- Glucemia, Urea, Creatinina e Ionograma\n- Hepatograma completo (GOT, GPT, FAL, Bilirrubina)\n- Grupo sanguíneo y Factor Rh\n- Serologías (HIV, HBsAg, VHC)'
+      },
+      {
+        label: 'Apto Cardiológico & Riesgo Quirúrgico',
+        text: 'Solicito:\n- Electrocardiograma (ECG) de 12 derivaciones informado\n- Evaluación de Riesgo Quirúrgico Cardiológico (Clasificación ASA)\n- Radiografía de Tórax Frente (si corresponde por edad/anestesia)'
+      },
+      {
+        label: 'Ecografía Mamaria / Partes Blandas',
+        text: 'Solicito:\n- Ecografía bilateral / de partes blandas de zona a intervenir\nDiagnóstico presuntivo: Evaluación pre-operatoria.'
+      },
+      {
+        label: 'Evaluación Pre-Anestésica / Imágenes',
+        text: 'Solicito:\n- Interconsulta con Anestesiología\n- Tomografía / Estudio de imagen específico según planificación quirúrgica'
+      }
+    ];
   }
-];
+  if (k === 'GENERAL') {
+    return [
+      {
+        label: 'Rutina Clínica General',
+        text: 'Solicito:\n- Hemograma completo, Eritrosedimentación\n- Glucemia, Urea, Creatinina, Ácido Úrico\n- Hepatograma y Perfil lipídico completo\n- Orina completa'
+      },
+      {
+        label: 'Perfil Tiroideo & Anemia',
+        text: 'Solicito:\n- TSH, T4 Libre\n- Ferremia, Ferritina, Transferrina, Vitamina B12, Vitamina D'
+      },
+      {
+        label: 'Chequeo Cardiovascular',
+        text: 'Solicito:\n- Electrocardiograma de 12 derivaciones\n- Ecocardiograma Doppler / Ergometría'
+      },
+      {
+        label: 'Diagnóstico por Imágenes',
+        text: 'Solicito:\n- Ecografía Abdominal / Radiografía de Tórax\nDiagnóstico presuntivo: Control clínico preventivo.'
+      }
+    ];
+  }
+  return [
+    {
+      label: 'Rutina Metabólica & Medicina Integrativa',
+      text: 'Solicito:\n- Hemograma completo con recuento de plaquetas\n- Glucemia en ayunas, Insulinemia basal e Índice HOMA-IR\n- Hemoglobina glicosilada (HbA1c)\n- Hepatograma completo (GOT, GPT, FAL, GGT, Bilirrubina total y directa)\n- Función renal (Urea, Creatinina, Ionograma)\n- Perfil lipídico completo + ApoB\n- Proteína C Reactiva Ultrasensible (PCR-us) y Homocisteína'
+    },
+    {
+      label: 'Perfil Tiroideo & Vitaminas / Micronutrientes',
+      text: 'Solicito:\n- TSH, T4 Libre, T3 Libre, Anticuerpos ATPO y ATG\n- 25-OH Vitamina D total\n- Vitamina B12, Ácido Fólico y Ferritina sérica\n- Magnesio sérico / eritrocitario y Zinc sérico'
+    },
+    {
+      label: 'Perfil Hormonal Completo',
+      text: 'Solicito:\n- Cortisol matinal (08:00 hs) y DHEA-S\n- Testosterona total y libre, SHBG\n- Estradiol, FSH, LH, Prolactina'
+    },
+    {
+      label: 'Diagnóstico por Imágenes (Ecografía / Doppler)',
+      text: 'Solicito:\n- Ecografía Abdominal y Hepatobiliopancreática\n- Eco-Doppler de Vasos de Cuello\nDiag. Presuntivo: Evaluación vascular y metabólica integral.'
+    }
+  ];
+}
 
 function studyOrderDialog(patientId = null) {
   const p = patientId ? patientBy(patientId) : (S.selectedPatient ? patientBy(S.selectedPatient) : S.data.patients[0]);
   const allDocs = (S.data?.staff || S.data?.doctors || []).filter(d => d.role === 'DOCTOR' || d.licenseNumber || d.specialty);
   const docs = allDocs.length ? allDocs : (S.data?.doctors || []);
+  const panels = getStudyOrderPanels();
+  const k = getClinicProfile().key;
+  const defaultDiag = k === 'AESTHETIC_SURGERY'
+    ? 'Evaluación pre-quirúrgica / procedimiento estético (Z41.1)'
+    : k === 'GENERAL'
+      ? 'Control clínico preventivo (Z00.0)'
+      : 'Control clínico preventivo y evaluación metabólica (Z00.0)';
 
   formDialog('study-order', 'Nueva Orden Médica de Estudios (Laboratorio / Imágenes)',
     'Genera la solicitud oficial de análisis o estudios complementarios con diagnóstico, firma digital y matrícula.',
     patientSelect(p?.id) +
     selectField('Médico Solicitante *', 'doctorId', docs.map(d => [d.id, `${d.name} (${d.licenseNumber || 'M.N.'})`]), S.doctor || docs[0]?.id) +
-    field('Diagnóstico Presuntivo / CIE-10 *', 'diagnosis', 'text', 'Control clínico preventivo y evaluación metabólica (Z00.0)', 'required maxlength="200"', true) +
+    field('Diagnóstico Presuntivo / CIE-10 *', 'diagnosis', 'text', defaultDiag, 'required maxlength="200"', true) +
     `<div class="form-field full" style="background:#f8fbf9;border:1px solid #d5e3d8;border-radius:10px;padding:10px 12px">
       <label style="font-size:12px;font-weight:700;color:#1b4c37;margin-bottom:6px;display:block">Plantillas Rápidas de Estudios:</label>
       <div class="flex" style="gap:6px;flex-wrap:wrap">
-        ${STUDY_ORDER_PANELS.map((sp, i) => `<button type="button" class="btn small study-panel-preset" data-idx="${i}">${icon('plus', 11)} ${esc(sp.label)}</button>`).join('')}
+        ${panels.map((sp, i) => `<button type="button" class="btn small study-panel-preset" data-idx="${i}">${icon('plus', 11)} ${esc(sp.label)}</button>`).join('')}
       </div>
     </div>` +
-    area('Estudios Solicitados *', 'orderText', STUDY_ORDER_PANELS[0].text, 'required style="height:150px"', true) +
+    area('Estudios Solicitados *', 'orderText', panels[0].text, 'required style="height:150px"', true) +
     field('Indicaciones previas (ej: Ayuno 8-12 hs)', 'prepNotes', 'text', 'Presentarse con 8 a 12 horas de ayuno previo.', '', true),
     'Guardar e Imprimir Orden de Estudios', '', 'wide'
   );
@@ -7219,7 +7365,7 @@ function studyOrderDialog(patientId = null) {
   setTimeout(() => {
     document.querySelectorAll('.study-panel-preset').forEach(btn => {
       btn.addEventListener('click', () => {
-        const panel = STUDY_ORDER_PANELS[Number(btn.dataset.idx)];
+        const panel = panels[Number(btn.dataset.idx)];
         const areaEl = $('#field-orderText');
         if (panel && areaEl) {
           areaEl.value = panel.text;
@@ -10310,6 +10456,99 @@ async function startFabVoiceListening() {
   }
 }
 
+let _inlineVoiceRec = null;
+let _inlineMediaRec = null;
+
+async function startInlineVoiceDictation({ btnEl, idleLabel = '🎙️ Dictar', onText }) {
+  if (_inlineVoiceRec) {
+    try { _inlineVoiceRec.stop(); } catch {}
+    _inlineVoiceRec = null;
+    if (btnEl) btnEl.textContent = idleLabel;
+    return;
+  }
+  if (_inlineMediaRec) {
+    try { _inlineMediaRec.stop(); } catch {}
+    return;
+  }
+
+  const startRecorderFallback = async () => {
+    if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === 'undefined') {
+      toast('Tu navegador no soporta dictado por voz.', true);
+      return;
+    }
+    let stream;
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    } catch (err) {
+      toast(`No se pudo acceder al micrófono (${err?.name || 'permiso'}).`, true);
+      return;
+    }
+    const chunks = [];
+    const mime = MediaRecorder.isTypeSupported('audio/webm') ? 'audio/webm' : '';
+    const mr = mime ? new MediaRecorder(stream, { mimeType: mime }) : new MediaRecorder(stream);
+    _inlineMediaRec = mr;
+    if (btnEl) btnEl.textContent = '⏹ Detener audio';
+    mr.ondataavailable = (ev) => { if (ev.data && ev.data.size > 0) chunks.push(ev.data); };
+    mr.onstop = async () => {
+      _inlineMediaRec = null;
+      stream.getTracks().forEach(t => t.stop());
+      const blob = new Blob(chunks, { type: mr.mimeType || 'audio/webm' });
+      if (blob.size < 400) { if (btnEl) btnEl.textContent = idleLabel; return; }
+      if (btnEl) { btnEl.disabled = true; btnEl.textContent = 'Transcribiendo...'; }
+      try {
+        const text = await transcribeRecordedAudio(blob);
+        if (text && onText) onText(text);
+      } catch (err) {
+        toast(err.message || 'No se pudo transcribir el dictado.', true);
+      } finally {
+        if (btnEl) { btnEl.disabled = false; btnEl.textContent = idleLabel; }
+      }
+    };
+    mr.start();
+  };
+
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if (!SR || _speechApiBlocked) {
+    await startRecorderFallback();
+    return;
+  }
+  const ok = await ensureMicReady();
+  if (!ok) return;
+
+  const rec = new SR();
+  _inlineVoiceRec = rec;
+  rec.lang = 'es-AR';
+  rec.continuous = true;
+  rec.interimResults = false;
+  if (btnEl) btnEl.textContent = '⏹ Detener dictado';
+
+  rec.onresult = (ev) => {
+    const transcript = Array.from(ev.results).slice(ev.resultIndex).map(r => r[0].transcript).join(' ').trim();
+    if (transcript && onText) onText(transcript);
+  };
+  rec.onerror = async (ev) => {
+    const err = ev?.error;
+    _inlineVoiceRec = null;
+    if (btnEl) btnEl.textContent = idleLabel;
+    if (err === 'network' || err === 'service-not-allowed') {
+      _speechApiBlocked = true;
+      await startRecorderFallback();
+    } else if (err && err !== 'no-speech' && err !== 'aborted') {
+      reportSpeechError(err, 'chat');
+    }
+  };
+  rec.onend = () => {
+    _inlineVoiceRec = null;
+    if (btnEl && !_inlineMediaRec) btnEl.textContent = idleLabel;
+  };
+  try {
+    rec.start();
+  } catch {
+    _inlineVoiceRec = null;
+    await startRecorderFallback();
+  }
+}
+
 async function toggleChatMic() {
   if (_activeMediaRec) {
     try { _activeMediaRec.stop(); } catch {}
@@ -10708,6 +10947,52 @@ document.addEventListener('click', async e => {
       case 'new-study-order': studyOrderDialog(el.dataset.patientId || S.selectedPatient); break;
       case 'record-tab': S.recordTab = el.dataset.value; contentOnly(); break;
       case 'omni-tab': S.omniTab = el.dataset.value; contentOnly(); break;
+      case 'pick-dx-chip': {
+        const inp = $('#field-problem');
+        if (inp) { inp.value = el.dataset.value || ''; inp.focus(); }
+        break;
+      }
+      case 'dictate-ba': {
+        const targetEl = document.getElementById(el.dataset.target);
+        if (!targetEl) break;
+        startInlineVoiceDictation({
+          btnEl: el,
+          idleLabel: '🎙️ Dictar',
+          onText: (txt) => {
+            targetEl.value = (targetEl.value ? targetEl.value.trim() + ' ' : '') + txt;
+          }
+        });
+        break;
+      }
+      case 'toggle-aesthetic-tx': {
+        const pat = (S.data?.patients || []).find(x => x.id === id);
+        if (!pat) break;
+        const idx = Number(el.dataset.idx);
+        const mh = pat.medicalHistory || {};
+        const list = Array.isArray(mh.aestheticTreatments) ? [...mh.aestheticTreatments] : [];
+        if (list[idx]) {
+          list[idx] = { ...list[idx], status: list[idx].status === 'DONE' ? 'PLANNED' : 'DONE' };
+          await api(`/api/patients/${pat.id}/medical-history`, 'PATCH', { ...mh, aestheticTreatments: list });
+          await refresh();
+          S.selectedPatient = (S.data?.patients || []).find(x => x.id === pat.id) || pat;
+          contentOnly();
+          toast('Estado de tratamiento actualizado.');
+        }
+        break;
+      }
+      case 'delete-aesthetic-tx': {
+        const pat = (S.data?.patients || []).find(x => x.id === id);
+        if (!pat) break;
+        const idx = Number(el.dataset.idx);
+        const mh = pat.medicalHistory || {};
+        const list = (Array.isArray(mh.aestheticTreatments) ? mh.aestheticTreatments : []).filter((_, i) => i !== idx);
+        await api(`/api/patients/${pat.id}/medical-history`, 'PATCH', { ...mh, aestheticTreatments: list });
+        await refresh();
+        S.selectedPatient = (S.data?.patients || []).find(x => x.id === pat.id) || pat;
+        contentOnly();
+        toast('Tratamiento eliminado.');
+        break;
+      }
       case 'select-specialty-patient': {
         const pat = (S.data?.patients || []).find(x => x.id === id);
         if (pat) { S.selectedPatient = pat; contentOnly(); }
@@ -11406,6 +11691,35 @@ document.addEventListener('submit', async e => {
         S.selectedPatient = patientBy(form.dataset.id) || S.selectedPatient;
         contentOnly();
         toast('Protocolo integrativo guardado.');
+        return;
+      }
+      case 'add-aesthetic-treatment': {
+        const patId = form.dataset.id;
+        const mh = patientBy(patId)?.medicalHistory || {};
+        const list = Array.isArray(mh.aestheticTreatments) ? [...mh.aestheticTreatments] : [];
+        list.unshift({
+          zone: b.zone || '',
+          treatment: b.treatment || '',
+          status: b.status || 'PLANNED',
+          notes: b.notes || '',
+          createdAt: new Date().toISOString()
+        });
+        await api(`/api/patients/${patId}/medical-history`, 'PATCH', { ...mh, aestheticTreatments: list });
+        await refresh();
+        S.selectedPatient = patientBy(patId) || S.selectedPatient;
+        contentOnly();
+        toast('Tratamiento y zona guardados.');
+        return;
+      }
+      case 'save-ba-notes': {
+        const patId = form.dataset.id;
+        const mh = patientBy(patId)?.medicalHistory || {};
+        const photos = { ...(mh.aestheticPhotos || {}), beforeNote: b.beforeNote || '', afterNote: b.afterNote || '' };
+        await api(`/api/patients/${patId}/medical-history`, 'PATCH', { ...mh, aestheticPhotos: photos });
+        await refresh();
+        S.selectedPatient = patientBy(patId) || S.selectedPatient;
+        contentOnly();
+        toast('Descripciones Antes / Después guardadas.');
         return;
       }
       case 'consent':
