@@ -398,7 +398,8 @@ async function supabaseApi(path, method = 'GET', body = null, headers = {}) {
 
     const defaultPlatformIntegrations = [
       { id: 'wallbit', name: 'Wallbit (Billetera USD / ARS)', category: 'Billetera & Tesorería Multi-Moneda', initials: 'WB', description: 'Conecta tu cuenta Wallbit por API Key para consultar saldos USD/ARS en vivo, ver ingresos y conciliar transferencias de clínicas.', status: 'NOT_CONNECTED', config: {} },
-      { id: 'stripe', name: 'Stripe (Cobros & Suscripciones)', category: 'Pasarela Internacional USD / ARS', initials: 'ST', description: 'Genera links de pago y checkout de suscripciones mensuales en USD/ARS con conciliación automática por webhook.', status: 'NOT_CONNECTED', config: {} }
+      { id: 'stripe', name: 'Stripe (Cobros & Suscripciones)', category: 'Pasarela Internacional USD / ARS', initials: 'ST', description: 'Genera links de pago y checkout de suscripciones mensuales en USD/ARS con conciliación automática por webhook.', status: 'NOT_CONNECTED', config: {} },
+      { id: 'ai', name: 'Proveedor de Inteligencia Artificial', category: 'IA Clínica & Copiloto', initials: 'IA', description: 'Configura la API Key global de OpenAI, Anthropic o Gemini para el copiloto clínico, dictado y resúmenes.', status: 'NOT_CONNECTED', config: {} }
     ];
     const platOk = Boolean(platRes && platRes.ok);
     const rawPlat = platOk ? (await platRes.json().catch(() => [])) : [];
@@ -597,7 +598,7 @@ async function supabaseApi(path, method = 'GET', body = null, headers = {}) {
     const integId = integMatch[1];
     const configObj = body.config || body;
     const status = body.status || 'CONNECTED';
-    const isPlatformInteg = integId === 'wallbit' || integId === 'stripe';
+    const isPlatformInteg = integId === 'wallbit' || integId === 'stripe' || (integId === 'ai' && S.session?.user?.role === 'SUPER_ADMIN' && !S.supportMode);
     if (status === 'CONNECTED') {
       if (integId === 'wallbit' && !configObj.apiKey) {
         throw Error('Para conectar Wallbit debes ingresar tu API Key.');
@@ -678,7 +679,7 @@ async function supabaseApi(path, method = 'GET', body = null, headers = {}) {
   const integDiscMatch = path.match(/^\/api\/admin\/integrations\/([^/]+)\/disconnect$/);
   if (integDiscMatch && method === 'POST') {
     const integId = integDiscMatch[1];
-    if (integId === 'wallbit' || integId === 'stripe') {
+    if (integId === 'wallbit' || integId === 'stripe' || (integId === 'ai' && S.session?.user?.role === 'SUPER_ADMIN' && !S.supportMode)) {
       await fetch(`${SUPABASE_CONFIG.url}/rest/v1/platform_integrations?id=eq.${integId}`, {
         method: 'PATCH',
         headers: authHeaders,
@@ -6641,10 +6642,10 @@ async function navigate(view, push = true) {
     return;
   }
   const isAdmin = S.session?.user?.role === 'SUPER_ADMIN';
-  if (isAdmin && !S.supportMode && !['admin', 'integrations', 'audit', 'settings'].includes(view)) {
+  if (isAdmin && !S.supportMode && !['admin', 'saasBilling', 'integrations', 'audit', 'settings'].includes(view)) {
     view = 'admin';
   }
-  if (!isAdmin && ['admin'].includes(view)) {
+  if (!isAdmin && ['admin', 'saasBilling'].includes(view)) {
     view = 'home';
   }
   S.view = view;

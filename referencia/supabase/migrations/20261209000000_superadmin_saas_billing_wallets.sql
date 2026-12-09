@@ -39,6 +39,15 @@ VALUES
     'Genera links de pago y checkout de suscripciones mensuales en USD/ARS con conciliación automática por webhook.',
     'NOT_CONNECTED',
     '{}'::jsonb
+  ),
+  (
+    'ai',
+    'Proveedor de Inteligencia Artificial',
+    'IA Clínica & Copiloto',
+    'IA',
+    'Configura la API Key global de OpenAI, Anthropic o Gemini para el copiloto clínico, dictado y resúmenes.',
+    'NOT_CONNECTED',
+    '{}'::jsonb
   )
 ON CONFLICT (id) DO NOTHING;
 
