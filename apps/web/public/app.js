@@ -20,6 +20,7 @@ const paths = {
   staff: '/staff',
   inventory: '/inventory',
   billing: '/billing',
+  saasBilling: '/saas-billing',
   analytics: '/analytics',
   integrations: '/integrations',
   settings: '/settings',
@@ -39,6 +40,7 @@ const titles = {
   staff: 'Equipo y Personal',
   inventory: 'Inventario e insumos',
   billing: 'Cobros y facturación',
+  saasBilling: 'Cobros y Suscripciones',
   analytics: 'Rendimiento',
   integrations: 'Conexiones e Integraciones',
   settings: 'Configuración',
@@ -377,12 +379,15 @@ async function supabaseApi(path, method = 'GET', body = null, headers = {}) {
   }
 
   if (path === '/api/admin') {
-    const [wsRes, integRes, patRes, apptRes, setRes] = await Promise.all([
+    const [wsRes, integRes, patRes, apptRes, setRes, platRes, subRes, spayRes] = await Promise.all([
       fetch(`${SUPABASE_CONFIG.url}/rest/v1/workspaces?select=*`, { headers: authHeaders }),
       fetch(`${SUPABASE_CONFIG.url}/rest/v1/integrations?select=*&order=id`, { headers: authHeaders }),
       fetch(`${SUPABASE_CONFIG.url}/rest/v1/patients?select=id,workspace_id`, { headers: authHeaders }),
       fetch(`${SUPABASE_CONFIG.url}/rest/v1/appointments?select=id,workspace_id`, { headers: authHeaders }),
-      fetch(`${SUPABASE_CONFIG.url}/rest/v1/settings?select=workspace_id,value`, { headers: authHeaders }).catch(() => null)
+      fetch(`${SUPABASE_CONFIG.url}/rest/v1/settings?select=workspace_id,value`, { headers: authHeaders }).catch(() => null),
+      fetch(`${SUPABASE_CONFIG.url}/rest/v1/platform_integrations?select=*&order=id`, { headers: authHeaders }).catch(() => null),
+      fetch(`${SUPABASE_CONFIG.url}/rest/v1/saas_subscriptions?select=*`, { headers: authHeaders }).catch(() => null),
+      fetch(`${SUPABASE_CONFIG.url}/rest/v1/saas_payments?select=*&order=paid_at.desc&limit=100`, { headers: authHeaders }).catch(() => null)
     ]);
     const workspaces = (await wsRes.json()) || [];
     const rawIntegrations = (await integRes.json()) || [];
@@ -390,6 +395,17 @@ async function supabaseApi(path, method = 'GET', body = null, headers = {}) {
     const patients = (await patRes.json()) || [];
     const appointments = (await apptRes.json()) || [];
     const settingsRows = (await setRes?.json?.().catch(() => [])) || [];
+
+    const defaultPlatformIntegrations = [
+      { id: 'wallbit', name: 'Wallbit (Billetera USD / ARS)', category: 'Billetera & Tesorería Multi-Moneda', initials: 'WB', description: 'Conecta tu cuenta Wallbit por API Key para consultar saldos USD/ARS en vivo, ver ingresos y conciliar transferencias de clínicas.', status: 'NOT_CONNECTED', config: {} },
+      { id: 'stripe', name: 'Stripe (Cobros & Suscripciones)', category: 'Pasarela Internacional USD / ARS', initials: 'ST', description: 'Genera links de pago y checkout de suscripciones mensuales en USD/ARS con conciliación automática por webhook.', status: 'NOT_CONNECTED', config: {} }
+    ];
+    const platOk = Boolean(platRes && platRes.ok);
+    const rawPlat = platOk ? (await platRes.json().catch(() => [])) : [];
+    const platformIntegrations = (Array.isArray(rawPlat) && rawPlat.length) ? rawPlat : defaultPlatformIntegrations;
+    const saasSchemaReady = Boolean(platOk && subRes?.ok && spayRes?.ok);
+    const saasSubscriptions = (subRes?.ok ? await subRes.json().catch(() => []) : []) || [];
+    const saasPayments = (spayRes?.ok ? await spayRes.json().catch(() => []) : []) || [];
 
     const wsList = workspaces.map(w => {
       const wsSet = settingsRows.find(s => s.workspace_id === w.id)?.value || {};
@@ -406,11 +422,15 @@ async function supabaseApi(path, method = 'GET', body = null, headers = {}) {
     return {
       workspaces: wsList,
       integrations,
+      platformIntegrations,
+      saasSubscriptions,
+      saasPayments,
+      saasSchemaReady,
       stats: {
         totalWorkspaces: workspaces.length,
         totalPatients: patients.length,
         totalAppointments: appointments.length,
-        connectedIntegrations: integrations.filter(i => i.status === 'CONNECTED').length
+        connectedIntegrations: platformIntegrations.filter(i => i.status === 'CONNECTED').length
       },
       user: S.session?.user
     };
@@ -577,7 +597,14 @@ async function supabaseApi(path, method = 'GET', body = null, headers = {}) {
     const integId = integMatch[1];
     const configObj = body.config || body;
     const status = body.status || 'CONNECTED';
+    const isPlatformInteg = integId === 'wallbit' || integId === 'stripe';
     if (status === 'CONNECTED') {
+      if (integId === 'wallbit' && !configObj.apiKey) {
+        throw Error('Para conectar Wallbit debes ingresar tu API Key.');
+      }
+      if (integId === 'stripe' && !configObj.secretKey) {
+        throw Error('Para conectar Stripe debes ingresar tu Secret Key (sk_...).');
+      }
       if (integId === 'arca' && (!configObj.cuit || !configObj.puntoVenta)) {
         throw Error('Para conectar ARCA debes ingresar el CUIT emisor y Punto de Venta.');
       }
@@ -600,12 +627,24 @@ async function supabaseApi(path, method = 'GET', body = null, headers = {}) {
         throw Error('Para conectar el Proveedor de IA debes ingresar la API Key.');
       }
     }
-    const existing = await fetchWorkspaceIntegration(integId);
     const updateBody = {
       config: configObj,
       status,
       updated_at: new Date().toISOString()
     };
+    if (isPlatformInteg) {
+      const pRes = await fetch(`${SUPABASE_CONFIG.url}/rest/v1/platform_integrations?id=eq.${integId}`, {
+        method: 'PATCH',
+        headers: { ...authHeaders, 'Prefer': 'return=representation' },
+        body: JSON.stringify(updateBody)
+      });
+      if (!pRes.ok) {
+        const err = await pRes.json().catch(() => ({}));
+        throw Error(err.message || 'Falta aplicar la migración de platform_integrations en Supabase.');
+      }
+      return { id: integId, ...updateBody };
+    }
+    const existing = await fetchWorkspaceIntegration(integId);
     let res;
     if (existing) {
       const wsFilter = existing.workspace_id ? `&workspace_id=eq.${encodeURIComponent(existing.workspace_id)}` : '';
@@ -639,6 +678,14 @@ async function supabaseApi(path, method = 'GET', body = null, headers = {}) {
   const integDiscMatch = path.match(/^\/api\/admin\/integrations\/([^/]+)\/disconnect$/);
   if (integDiscMatch && method === 'POST') {
     const integId = integDiscMatch[1];
+    if (integId === 'wallbit' || integId === 'stripe') {
+      await fetch(`${SUPABASE_CONFIG.url}/rest/v1/platform_integrations?id=eq.${integId}`, {
+        method: 'PATCH',
+        headers: authHeaders,
+        body: JSON.stringify({ status: 'NOT_CONNECTED', updated_at: new Date().toISOString() })
+      });
+      return { id: integId, status: 'NOT_CONNECTED' };
+    }
     const existing = await fetchWorkspaceIntegration(integId);
     const wsFilter = existing?.workspace_id ? `&workspace_id=eq.${encodeURIComponent(existing.workspace_id)}` : '';
     await fetch(`${SUPABASE_CONFIG.url}/rest/v1/integrations?id=eq.${integId}${wsFilter}`, {
@@ -665,6 +712,19 @@ async function supabaseApi(path, method = 'GET', body = null, headers = {}) {
   const integTestMatch = path.match(/^\/api\/admin\/integrations\/([^/]+)\/test$/);
   if (integTestMatch && method === 'POST') {
     const integId = integTestMatch[1];
+    if (integId === 'wallbit' || integId === 'stripe') {
+      const t0 = Date.now();
+      const sRes = await fetch(`${SUPABASE_CONFIG.url}/functions/v1/saas-billing`, {
+        method: 'POST',
+        headers: authHeaders,
+        body: JSON.stringify({ action: 'test-connection', provider: integId })
+      });
+      const sData = await sRes.json().catch(() => ({}));
+      if (!sRes.ok || !sData.ok) {
+        throw Error(sData.error || `Error probando conexión con ${integId}.`);
+      }
+      return { ok: true, latencyMs: Date.now() - t0, message: sData.message, balances: sData.balances || [] };
+    }
     const item = await fetchWorkspaceIntegration(integId);
     if (!item) throw Error('Integración no encontrada.');
     if (item.status !== 'CONNECTED') {
@@ -694,6 +754,87 @@ async function supabaseApi(path, method = 'GET', body = null, headers = {}) {
     if (integId === 'google' && (!cfg.clientId || !cfg.calendarId)) throw Error('Faltan Client ID y Calendar ID de Google Calendar.');
     if (integId === 'ai' && !cfg.apiKey) throw Error('Falta API Key del proveedor de IA.');
     return { ok: true, latencyMs: 42, message: `Credenciales de ${item.name} validadas correctamente.` };
+  }
+
+  if (path === '/api/admin/saas-subscriptions' && method === 'POST') {
+    const payload = {
+      workspace_id: body.workspaceId,
+      plan_name: body.planName || 'Plan Clínica Pro',
+      currency: body.currency === 'ARS' ? 'ARS' : 'USD',
+      monthly_amount: Number(body.monthlyAmount || 0),
+      billing_day: Math.min(28, Math.max(1, Number(body.billingDay || 5))),
+      next_due_date: body.nextDueDate || new Date().toISOString().slice(0, 10),
+      preferred_gateway: ['wallbit', 'stripe', 'manual'].includes(body.preferredGateway) ? body.preferredGateway : 'wallbit',
+      status: ['ACTIVE', 'PENDING', 'PAST_DUE', 'PAUSED'].includes(body.status) ? body.status : 'ACTIVE',
+      notes: body.notes || '',
+      updated_at: new Date().toISOString()
+    };
+    const res = await fetch(`${SUPABASE_CONFIG.url}/rest/v1/saas_subscriptions?on_conflict=workspace_id`, {
+      method: 'POST',
+      headers: { ...authHeaders, 'Prefer': 'resolution=merge-duplicates,return=representation' },
+      body: JSON.stringify(payload)
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}));
+      throw Error(err.message || 'Error guardando suscripción.');
+    }
+    return await res.json();
+  }
+
+  if (path === '/api/admin/saas-payments' && method === 'POST') {
+    const payload = {
+      workspace_id: body.workspaceId,
+      subscription_id: body.subscriptionId || null,
+      amount: Number(body.amount || 0),
+      currency: body.currency === 'ARS' ? 'ARS' : 'USD',
+      provider: ['wallbit', 'stripe', 'manual'].includes(body.provider) ? body.provider : 'wallbit',
+      external_ref: body.externalRef || null,
+      period_month: body.periodMonth || new Date().toISOString().slice(0, 7),
+      status: body.status || 'CONFIRMED',
+      paid_at: body.paidAt || new Date().toISOString(),
+      notes: body.notes || ''
+    };
+    const res = await fetch(`${SUPABASE_CONFIG.url}/rest/v1/saas_payments`, {
+      method: 'POST',
+      headers: { ...authHeaders, 'Prefer': 'return=representation' },
+      body: JSON.stringify(payload)
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}));
+      throw Error(err.message || 'Error registrando pago SaaS.');
+    }
+    if (body.advanceDueDate && body.workspaceId) {
+      const baseDate = body.currentDueDate ? new Date(`${body.currentDueDate}T12:00:00Z`) : new Date();
+      baseDate.setUTCMonth(baseDate.getUTCMonth() + 1);
+      await fetch(`${SUPABASE_CONFIG.url}/rest/v1/saas_subscriptions?workspace_id=eq.${encodeURIComponent(body.workspaceId)}`, {
+        method: 'PATCH',
+        headers: authHeaders,
+        body: JSON.stringify({ status: 'ACTIVE', next_due_date: baseDate.toISOString().slice(0, 10), updated_at: new Date().toISOString() })
+      }).catch(() => {});
+    }
+    return await res.json();
+  }
+
+  if (path === '/api/admin/saas-wallet-overview' && method === 'POST') {
+    const wRes = await fetch(`${SUPABASE_CONFIG.url}/functions/v1/saas-billing`, {
+      method: 'POST',
+      headers: authHeaders,
+      body: JSON.stringify({ action: 'wallet-overview' })
+    });
+    const wData = await wRes.json().catch(() => ({}));
+    if (!wRes.ok || !wData.ok) throw Error(wData.error || 'No se pudo consultar la billetera.');
+    return wData;
+  }
+
+  if (path === '/api/admin/saas-payment-link' && method === 'POST') {
+    const lRes = await fetch(`${SUPABASE_CONFIG.url}/functions/v1/saas-billing`, {
+      method: 'POST',
+      headers: authHeaders,
+      body: JSON.stringify({ action: 'create-payment-link', ...body, originUrl: window.location.origin })
+    });
+    const lData = await lRes.json().catch(() => ({}));
+    if (!lRes.ok || !lData.ok) throw Error(lData.error || 'No se pudo generar el cobro.');
+    return lData;
   }
 
   if (path === '/api/admin/integrations/highlevel/sync' && method === 'POST') {
@@ -2717,6 +2858,7 @@ function shell() {
                 <div class="nav-section">
                   <div class="nav-group">Panel Central</div>
                   ${navItem('admin', 'building')}
+                  ${navItem('saasBilling', 'wallet')}
                   ${navItem('integrations', 'plug')}
                   ${navItem('audit', 'activity')}
                   ${navItem('settings', 'settings')}
@@ -2834,6 +2976,7 @@ function content() {
     staff: staffView,
     inventory: inventoryView,
     billing: billingView,
+    saasBilling: saasBillingView,
     analytics: analyticsView,
     integrations: integrationsView,
     settings: settingsView,
@@ -6263,9 +6406,158 @@ function adminView() {
   </section>`;
 }
 
+function saasBillingView() {
+  if (S.session?.user?.role !== 'SUPER_ADMIN' || S.supportMode) {
+    return empty('Acceso restringido', 'La gestión de cobros y suscripciones de clínicas es exclusiva del Super Admin.');
+  }
+  const a = S.admin || {};
+  const workspaces = a.workspaces || [];
+  const subs = a.saasSubscriptions || [];
+  const payments = a.saasPayments || [];
+  const plat = a.platformIntegrations || [];
+  const wbConnected = plat.some(i => i.id === 'wallbit' && i.status === 'CONNECTED');
+  const stConnected = plat.some(i => i.id === 'stripe' && i.status === 'CONNECTED');
+  const wallet = S.saasWallet || { balances: [], transactions: [], errors: {}, loadedAt: null };
+
+  const fmtMoney = (amt, cur) => `${cur === 'ARS' ? '$' : 'US$'}${Number(amt || 0).toLocaleString('es-AR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ${cur}`;
+  const subByWs = new Map(subs.map(s => [s.workspace_id, s]));
+  const rows = workspaces.map(w => {
+    const sub = subByWs.get(w.id) || {
+      workspace_id: w.id,
+      plan_name: 'Plan Clínica Pro',
+      currency: 'USD',
+      monthly_amount: 0,
+      billing_day: 5,
+      next_due_date: new Date().toISOString().slice(0, 10),
+      preferred_gateway: wbConnected ? 'wallbit' : (stConnected ? 'stripe' : 'manual'),
+      status: w.status === 'PAUSED' ? 'PAUSED' : 'ACTIVE'
+    };
+    return { ws: w, sub };
+  });
+
+  const mrrUsd = rows.filter(r => r.sub.status !== 'PAUSED' && r.sub.currency === 'USD').reduce((acc, r) => acc + Number(r.sub.monthly_amount || 0), 0);
+  const mrrArs = rows.filter(r => r.sub.status !== 'PAUSED' && r.sub.currency === 'ARS').reduce((acc, r) => acc + Number(r.sub.monthly_amount || 0), 0);
+  const overdueCount = rows.filter(r => r.sub.status === 'PAST_DUE' || r.sub.status === 'PENDING').length;
+
+  const liveBalanceStr = (wallet.balances || []).length
+    ? wallet.balances.map(b => `${b.provider === 'wallbit' ? 'WB' : 'ST'}: ${fmtMoney(b.available, b.currency)}`).join(' · ')
+    : (wbConnected || stConnected ? 'Tocá "Actualizar Billetera"' : 'Sin billetera conectada');
+
+  const subStatusBadge = st => {
+    if (st === 'ACTIVE') return '<span class="badge green"><i class="dot online"></i> Al día</span>';
+    if (st === 'PENDING') return '<span class="badge amber"><i class="dot"></i> Pendiente</span>';
+    if (st === 'PAST_DUE') return '<span class="badge red"><i class="dot"></i> Vencida</span>';
+    return '<span class="badge gray"><i class="dot"></i> Pausada</span>';
+  };
+
+  const extRefSet = new Set(payments.map(p => p.external_ref).filter(Boolean));
+
+  return heading(
+    'Cobros y Suscripciones',
+    'Control mensual de abonos por clínica en USD y ARS, links de pago y conciliación con Wallbit / Stripe.',
+    `<div class="flex" style="gap:8px;flex-wrap:wrap">
+      <button class="btn" data-action="navigate" data-view="integrations">${icon('plug', 14)} Conectar Wallbit / Stripe</button>
+      <button class="btn primary" data-action="refresh-saas-wallets">${icon('refresh', 14)} Actualizar Billetera</button>
+    </div>`,
+    'PORTAL SUPER ADMIN · EXCLUSIVO'
+  ) +
+  (!a.saasSchemaReady ? `<div class="panel" style="padding:14px 18px;margin-bottom:16px;border-left:4px solid #d97706;background:#fffbeb">
+    <div style="font-weight:700;color:#92400e;margin-bottom:4px">Falta aplicar la migración SQL en Supabase</div>
+    <div class="tiny" style="color:#78350f;line-height:1.45">Ejecutá el archivo <code>referencia/supabase/migrations/20261209000000_superadmin_saas_billing_wallets.sql</code> en el SQL Editor de Supabase para habilitar la persistencia de suscripciones, pagos y credenciales de Wallbit / Stripe.</div>
+  </div>` : '') +
+  `<div class="stats" style="grid-template-columns:repeat(4,minmax(0,1fr))">
+    ${stat('MRR Proyectado USD', `US$${mrrUsd.toLocaleString('es-AR', { minimumFractionDigits: 0, maximumFractionDigits: 2 })}`, 'wallet', 'Abonos mensuales en dólares')}
+    ${stat('MRR Proyectado ARS', `$${mrrArs.toLocaleString('es-AR', { minimumFractionDigits: 0, maximumFractionDigits: 2 })}`, 'wallet', 'Abonos mensuales en pesos')}
+    ${stat('Saldo en Vivo Billetera', liveBalanceStr, 'plug', wallet.loadedAt ? `Actualizado ${fmtTime(wallet.loadedAt)}` : 'Wallbit & Stripe')}
+    ${stat('Pendientes / Vencidas', overdueCount, 'clock', `${rows.length} clínicas registradas`)}
+  </div>
+  <section class="panel">
+    <div class="panel-header">
+      <h2>Suscripciones Mensuales por Clínica</h2>
+      <span class="superadmin-badge">USD & ARS</span>
+    </div>
+    <div class="table-wrap"><table>
+      <thead><tr><th>Clínica</th><th>Plan / Moneda</th><th>Abono Mensual</th><th>Próx. Vencimiento</th><th>Pasarela</th><th>Estado</th><th>Acciones</th></tr></thead>
+      <tbody>
+        ${rows.map(({ ws, sub }) => `<tr>
+          <td><strong>${esc(ws.name)}</strong><div class="mono muted">${esc(ws.id)}</div></td>
+          <td><b>${esc(sub.plan_name)}</b><div class="tiny muted">${esc(sub.currency)} · Día ${sub.billing_day}</div></td>
+          <td><strong>${fmtMoney(sub.monthly_amount, sub.currency)}</strong></td>
+          <td>${fmtDate(sub.next_due_date, true)}</td>
+          <td><span class="badge ${sub.preferred_gateway === 'stripe' ? 'blue' : 'green'}">${sub.preferred_gateway === 'stripe' ? 'Stripe' : (sub.preferred_gateway === 'wallbit' ? 'Wallbit' : 'Manual')}</span></td>
+          <td>${subStatusBadge(sub.status)}</td>
+          <td>
+            <div class="flex" style="gap:6px;flex-wrap:wrap">
+              <button class="btn small" data-action="edit-saas-sub" data-id="${esc(ws.id)}">${icon('settings', 13)} Plan</button>
+              <button class="btn small primary" data-action="generate-saas-link" data-id="${esc(ws.id)}">${icon('link', 13)} Cobrar / Link</button>
+              <button class="btn small" data-action="register-saas-payment" data-id="${esc(ws.id)}">${icon('check', 13)} Registrar Pago</button>
+            </div>
+          </td>
+        </tr>`).join('')}
+      </tbody>
+    </table></div>
+  </section>
+  <div class="grid-2" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(360px,1fr));gap:16px;margin-top:16px">
+    <section class="panel">
+      <div class="panel-header">
+        <h2>Movimientos en Billetera (Wallbit / Stripe)</h2>
+        <button class="btn small" data-action="refresh-saas-wallets">${icon('refresh', 13)} Sincronizar</button>
+      </div>
+      ${Object.keys(wallet.errors || {}).length ? `<div style="padding:10px 14px;background:#fef2f2;color:#991b1b;font-size:12px">${Object.entries(wallet.errors).map(([k, v]) => `<b>${esc(k)}:</b> ${esc(v)}`).join(' · ')}</div>` : ''}
+      ${(wallet.transactions || []).length ? `<div class="table-wrap"><table>
+        <thead><tr><th>Fecha</th><th>Origen</th><th>Detalle</th><th>Monto</th><th>Conciliación</th></tr></thead>
+        <tbody>
+          ${wallet.transactions.slice(0, 20).map(tx => {
+            const matched = tx.externalRef && extRefSet.has(tx.externalRef);
+            return `<tr>
+              <td class="tiny">${fmtDate(tx.createdAt, true)}</td>
+              <td><span class="badge ${tx.provider === 'stripe' ? 'blue' : 'green'}">${tx.provider === 'stripe' ? 'Stripe' : 'Wallbit'}</span></td>
+              <td style="max-width:190px;white-space:normal"><div class="tiny">${esc(tx.description)}</div><div class="mono tiny muted">${esc(tx.externalRef)}</div></td>
+              <td><strong>${fmtMoney(tx.amount, tx.currency)}</strong></td>
+              <td>${matched ? '<span class="badge green">Conciliado</span>' : `<button class="btn small primary" data-action="reconcile-wallet-tx" data-ref="${esc(tx.externalRef)}" data-provider="${esc(tx.provider)}" data-amount="${esc(tx.amount)}" data-currency="${esc(tx.currency)}" data-desc="${esc(tx.description)}">Asociar</button>`}</td>
+            </tr>`;
+          }).join('')}
+        </tbody>
+      </table></div>` : `<div style="padding:20px" class="tiny muted">${wbConnected || stConnected ? 'Presioná "Sincronizar" para traer los últimos movimientos reales desde Wallbit o Stripe.' : 'Conectá Wallbit o Stripe en Conexiones e Integraciones para ver movimientos en tiempo real.'}</div>`}
+    </section>
+    <section class="panel">
+      <div class="panel-header">
+        <h2>Historial de Pagos Registrados</h2>
+        <span class="tiny muted">${payments.length} registros</span>
+      </div>
+      ${payments.length ? `<div class="table-wrap"><table>
+        <thead><tr><th>Fecha</th><th>Clínica</th><th>Período</th><th>Medio</th><th>Monto</th><th>Estado</th></tr></thead>
+        <tbody>
+          ${payments.slice(0, 25).map(p => {
+            const wsName = workspaces.find(w => w.id === p.workspace_id)?.name || p.workspace_id;
+            return `<tr>
+              <td class="tiny">${fmtDate(p.paid_at || p.created_at, true)}</td>
+              <td><strong>${esc(wsName)}</strong>${p.payment_link_url ? `<div><a href="${esc(p.payment_link_url)}" target="_blank" rel="noopener" class="tiny">Abrir Link</a></div>` : ''}</td>
+              <td class="mono tiny">${esc(p.period_month)}</td>
+              <td><span class="badge gray">${esc(p.provider)}</span></td>
+              <td><strong>${fmtMoney(p.amount, p.currency)}</strong></td>
+              <td>${p.status === 'CONFIRMED' ? '<span class="badge green">Confirmado</span>' : (p.status === 'PENDING' ? '<span class="badge amber">Pendiente</span>' : '<span class="badge red">Fallido</span>')}</td>
+            </tr>`;
+          }).join('')}
+        </tbody>
+      </table></div>` : '<div style="padding:20px" class="tiny muted">Todavía no hay pagos mensuales registrados.</div>'}
+    </section>
+  </div>`;
+}
+
 function integrationsView() {
-  const integrations = S.admin?.integrations || S.data?.integrations || [];
-  return heading('Conexiones e Integraciones', 'Configura y gestiona las pasarelas y servicios externos de la plataforma.', '', 'PORTAL SUPER ADMIN') +
+  const isSuperCentral = S.session?.user?.role === 'SUPER_ADMIN' && !S.supportMode;
+  const integrations = isSuperCentral
+    ? (S.admin?.platformIntegrations || [])
+    : (S.admin?.integrations || S.data?.integrations || []);
+  const subtitle = isSuperCentral
+    ? 'Billeteras y pasarelas globales del Super Admin (Wallbit y Stripe) para cobrar mensualidades en USD y ARS.'
+    : 'Configura y gestiona las pasarelas y servicios externos de la clínica.';
+  return heading('Conexiones e Integraciones', subtitle, '', isSuperCentral ? 'PORTAL SUPER ADMIN' : '') +
+  (isSuperCentral ? `<div class="panel" style="padding:12px 16px;margin-bottom:16px;display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap">
+    <div class="tiny muted">Estas integraciones pertenecen exclusivamente al Super Admin para gestionar cobros SaaS. Para configurar <b>ARCA, WhatsApp o CRM</b> de una clínica, ingresá en <b>Espacios Clínicos → Gestionar</b>.</div>
+    <button class="btn small primary" data-action="navigate" data-view="saasBilling">${icon('wallet', 13)} Ir a Cobros y Suscripciones</button>
+  </div>` : '') +
   `<div class="integration-grid">
     ${integrations.map(i => `<section class="panel integration-card">
       <div class="between">
@@ -9848,15 +10140,139 @@ function leadForm() {
   );
 }
 
+function editSaasSubscriptionDialog(workspaceId) {
+  const ws = (S.admin?.workspaces || []).find(w => w.id === workspaceId);
+  const sub = (S.admin?.saasSubscriptions || []).find(s => s.workspace_id === workspaceId) || {
+    plan_name: 'Plan Clínica Pro',
+    currency: 'USD',
+    monthly_amount: 0,
+    billing_day: 5,
+    next_due_date: new Date().toISOString().slice(0, 10),
+    preferred_gateway: 'wallbit',
+    status: 'ACTIVE',
+    notes: ''
+  };
+  showModal(
+    `Suscripción · ${ws?.name || workspaceId}`,
+    'Configura el abono mensual de la clínica en USD o ARS.',
+    `<form data-form="saas-sub" data-id="${esc(workspaceId)}">
+      <div class="form-grid">
+        ${field('Nombre del Plan *', 'planName', 'text', sub.plan_name || 'Plan Clínica Pro', 'required')}
+        ${selectField('Moneda del Abono', 'currency', [['USD', 'USD (Dólares)'], ['ARS', 'ARS (Pesos Argentinos)']], sub.currency || 'USD')}
+        ${field('Monto Mensual *', 'monthlyAmount', 'number', String(sub.monthly_amount ?? 0), 'required min="0" step="0.01"')}
+        ${field('Día de Vencimiento (1-28)', 'billingDay', 'number', String(sub.billing_day || 5), 'required min="1" max="28"')}
+        ${field('Próximo Vencimiento', 'nextDueDate', 'date', sub.next_due_date || new Date().toISOString().slice(0, 10), 'required')}
+        ${selectField('Pasarela Preferida', 'preferredGateway', [['wallbit', 'Wallbit (Transferencia USD/ARS)'], ['stripe', 'Stripe (Link / Tarjeta)'], ['manual', 'Manual / Otro']], sub.preferred_gateway || 'wallbit')}
+        ${selectField('Estado', 'status', [['ACTIVE', 'Al día (Activa)'], ['PENDING', 'Pendiente'], ['PAST_DUE', 'Vencida'], ['PAUSED', 'Pausada']], sub.status || 'ACTIVE')}
+        ${field('Notas internas', 'notes', 'text', sub.notes || '', 'placeholder="Ej. Abono bonificado primer trimestre"', true)}
+      </div>
+      <div class="form-error" role="alert"></div>
+      <div class="dialog-actions">
+        ${btn('Cancelar', 'close-modal', '', '', 'type="button"')}
+        <button class="btn primary" type="submit">${icon('check', 15)} Guardar Suscripción</button>
+      </div>
+    </form>`
+  );
+}
+
+function registerSaasPaymentDialog(workspaceId, prefill = null) {
+  const ws = (S.admin?.workspaces || []).find(w => w.id === workspaceId);
+  const sub = (S.admin?.saasSubscriptions || []).find(s => s.workspace_id === workspaceId);
+  const curMonth = new Date().toISOString().slice(0, 7);
+  showModal(
+    prefill ? 'Conciliar Movimiento con Clínica' : `Registrar Pago · ${ws?.name || workspaceId}`,
+    'Asienta el cobro mensual y actualiza automáticamente el próximo vencimiento.',
+    `<form data-form="saas-payment">
+      <div class="form-grid">
+        ${selectField('Clínica *', 'workspaceId', (S.admin?.workspaces || []).map(w => [w.id, w.name]), workspaceId || (S.admin?.workspaces?.[0]?.id || ''))}
+        ${field('Período (AAAA-MM) *', 'periodMonth', 'month', curMonth, 'required')}
+        ${selectField('Moneda *', 'currency', [['USD', 'USD (Dólares)'], ['ARS', 'ARS (Pesos Argentinos)']], prefill?.currency || sub?.currency || 'USD')}
+        ${field('Monto Recibido *', 'amount', 'number', String(prefill?.amount ?? sub?.monthly_amount ?? 0), 'required min="0" step="0.01"')}
+        ${selectField('Billetera / Medio', 'provider', [['wallbit', 'Wallbit'], ['stripe', 'Stripe'], ['manual', 'Transferencia / Manual']], prefill?.provider || sub?.preferred_gateway || 'wallbit')}
+        ${field('Referencia / ID Transacción', 'externalRef', 'text', prefill?.externalRef || '', 'placeholder="Opcional: ID Wallbit o Stripe"')}
+        ${field('Notas', 'notes', 'text', prefill?.description || '', 'placeholder="Observaciones del pago"', true)}
+        <label style="grid-column:span 2;display:flex;align-items:center;gap:8px;font-size:13px;cursor:pointer">
+          <input type="checkbox" name="advanceDueDate" value="1" checked />
+          Marcar suscripción como <b>Al día</b> y avanzar próximo vencimiento 1 mes
+        </label>
+      </div>
+      <div class="form-error" role="alert"></div>
+      <div class="dialog-actions">
+        ${btn('Cancelar', 'close-modal', '', '', 'type="button"')}
+        <button class="btn primary" type="submit">${icon('check', 15)} Confirmar Pago</button>
+      </div>
+    </form>`
+  );
+}
+
+function generateSaasPaymentLinkDialog(workspaceId) {
+  const ws = (S.admin?.workspaces || []).find(w => w.id === workspaceId);
+  const sub = (S.admin?.saasSubscriptions || []).find(s => s.workspace_id === workspaceId);
+  const plat = S.admin?.platformIntegrations || [];
+  const wbConnected = plat.some(i => i.id === 'wallbit' && i.status === 'CONNECTED');
+  const stConnected = plat.some(i => i.id === 'stripe' && i.status === 'CONNECTED');
+  const defaultProvider = (sub?.preferred_gateway === 'stripe' && stConnected)
+    ? 'stripe'
+    : (wbConnected ? 'wallbit' : (stConnected ? 'stripe' : 'wallbit'));
+
+  showModal(
+    `Generar Cobro · ${ws?.name || workspaceId}`,
+    'Elegí Stripe (Link de pago con tarjeta) o Wallbit (Solicitud de transferencia con referencia única).',
+    `<form data-form="saas-gen-link" data-id="${esc(workspaceId)}">
+      <div class="form-grid">
+        ${selectField('Pasarela / Billetera', 'provider', [['wallbit', `Wallbit ${wbConnected ? '(Conectada)' : '(Usar datos configurados)'}`], ['stripe', `Stripe ${stConnected ? '(Conectada)' : '(Requiere conectar)'}`]], defaultProvider)}
+        ${field('Período *', 'periodMonth', 'month', new Date().toISOString().slice(0, 7), 'required')}
+        ${selectField('Moneda', 'currency', [['USD', 'USD'], ['ARS', 'ARS']], sub?.currency || 'USD')}
+        ${field('Monto a cobrar *', 'amount', 'number', String(sub?.monthly_amount || 100), 'required min="1" step="0.01"')}
+      </div>
+      <div id="saas-link-result" style="margin-top:12px"></div>
+      <div class="form-error" role="alert"></div>
+      <div class="dialog-actions">
+        ${btn('Cerrar', 'close-modal', '', '', 'type="button"')}
+        <button class="btn primary" type="submit">${icon('link', 15)} Generar Cobro</button>
+      </div>
+    </form>`
+  );
+}
+
 // Configuración de Integraciones del Super Admin
 function configIntegrationDialog(id) {
-  const integrations = S.admin?.integrations || S.data?.integrations || [];
+  const integrations = [
+    ...(S.admin?.platformIntegrations || []),
+    ...(S.admin?.integrations || []),
+    ...(S.data?.integrations || [])
+  ];
   const item = integrations.find(x => x.id === id);
   if (!item) return;
   const cfg = (typeof item.config === 'string') ? JSON.parse(item.config || '{}') : (item.config || {});
 
   let fields = '';
-  if (id === 'highlevel') {
+  if (id === 'wallbit') {
+    fields = `<div style="grid-column:span 2;background:var(--surface-alt);border:1px solid var(--border);border-radius:10px;padding:12px 14px;margin-bottom:4px">
+      <div style="font-size:12px;font-weight:700;color:var(--text);margin-bottom:4px">API Key de Wallbit (Settings → API Keys)</div>
+      <div style="font-size:11.5px;color:var(--text-muted);line-height:1.4">Generá una API Key con permiso <b>read</b> en Wallbit. Se guarda en base protegida para Super Admin y se consulta vía Edge Function segura para ver tus saldos y movimientos en <b>USD y ARS</b>.</div>
+    </div>` +
+      field('API Key de Wallbit *', 'apiKey', 'password', cfg.apiKey || '', 'required autocomplete="new-password" placeholder="wb_live_..."', true) +
+      field('Titular de la Cuenta', 'holderName', 'text', cfg.holderName || '', 'placeholder="Nombre / Razón Social"') +
+      field('Alias ARS (para cobros locales)', 'aliasArs', 'text', cfg.aliasArs || '', 'placeholder="mi.alias.wallbit"') +
+      field('CVU ARS (opcional)', 'cvuArs', 'text', cfg.cvuArs || '', 'placeholder="0000..."') +
+      field('Cuenta ACH USD (opcional)', 'achAccount', 'text', cfg.achAccount || '', 'placeholder="Account number EE. UU."') +
+      field('Routing ACH USD (opcional)', 'achRouting', 'text', cfg.achRouting || '', 'placeholder="Routing number"');
+  } else if (id === 'stripe') {
+    const stripeWebhookUrl = `${SUPABASE_CONFIG.url}/functions/v1/saas-billing?action=stripe-webhook`;
+    fields = `<div style="grid-column:span 2;background:var(--surface-alt);border:1px solid var(--border);border-radius:10px;padding:12px 14px;margin-bottom:4px">
+      <div style="font-size:12px;font-weight:700;color:var(--text);margin-bottom:4px">Webhook de Stripe (Confirmación automática)</div>
+      <div style="font-size:11.5px;color:var(--text-muted);margin-bottom:8px;line-height:1.4">En tu Dashboard de Stripe → Developers → Webhooks, agregá esta URL escuchando el evento <code>checkout.session.completed</code>.</div>
+      <div style="display:flex;gap:8px;align-items:center">
+        <input class="field-input" type="text" readonly value="${esc(stripeWebhookUrl)}" style="font-family:monospace;font-size:11.5px;background:var(--bg);flex:1" onclick="this.select()" />
+        <button type="button" class="btn btn-sm btn-secondary" onclick="navigator.clipboard?.writeText('${esc(stripeWebhookUrl)}'); toast('Webhook Stripe copiado','success')">Copiar</button>
+      </div>
+    </div>` +
+      field('Secret Key (sk_live_... o sk_test_...) *', 'secretKey', 'password', cfg.secretKey || '', 'required autocomplete="new-password" placeholder="sk_..."', true) +
+      field('Publishable Key (pk_...)', 'publishableKey', 'text', cfg.publishableKey || '', 'placeholder="pk_..."') +
+      field('Webhook Signing Secret (whsec_...)', 'webhookSecret', 'password', cfg.webhookSecret || '', 'autocomplete="new-password" placeholder="whsec_..."') +
+      selectField('Entorno', 'sandbox', [['false', 'Producción Oficial'], ['true', 'Test / Sandbox']], cfg.sandbox ? 'true' : 'false');
+  } else if (id === 'highlevel') {
     const wsId = encodeURIComponent(S.supportMode?.id || S.session?.user?.workspaceId || 'clinic-central');
     const inboundWebhookUrl = `${SUPABASE_CONFIG.url}/functions/v1/ghl-webhook?ws=${wsId}`;
     fields = `<div style="grid-column:span 2;background:var(--surface-alt);border:1px solid var(--border);border-radius:10px;padding:12px 14px;margin-bottom:4px">
@@ -11353,6 +11769,33 @@ document.addEventListener('click', async e => {
         break;
       }
       case 'config-integration': configIntegrationDialog(id); break;
+      case 'edit-saas-sub': editSaasSubscriptionDialog(id); break;
+      case 'register-saas-payment': registerSaasPaymentDialog(id); break;
+      case 'generate-saas-link': generateSaasPaymentLinkDialog(id); break;
+      case 'reconcile-wallet-tx': {
+        registerSaasPaymentDialog('', {
+          externalRef: el.dataset.ref || '',
+          provider: el.dataset.provider || 'wallbit',
+          amount: el.dataset.amount || 0,
+          currency: el.dataset.currency || 'USD',
+          description: el.dataset.desc || ''
+        });
+        break;
+      }
+      case 'refresh-saas-wallets': {
+        el.disabled = true;
+        try {
+          const wData = await api('/api/admin/saas-wallet-overview', 'POST', {});
+          S.saasWallet = { ...wData, loadedAt: new Date().toISOString() };
+          contentOnly();
+          toast('Saldos y movimientos actualizados desde billetera.');
+        } catch (err) {
+          toast(err.message, true);
+        } finally {
+          el.disabled = false;
+        }
+        break;
+      }
       case 'test-integration-live': {
         el.disabled = true;
         try {
@@ -12071,6 +12514,65 @@ document.addEventListener('submit', async e => {
         await api('/api/admin/integrations/' + id, 'POST', { config: b, status: 'CONNECTED' });
         message = 'Conexión configurada y validada.';
         break;
+      }
+      case 'saas-sub': {
+        const workspaceId = form.dataset.id;
+        await api('/api/admin/saas-subscriptions', 'POST', { ...b, workspaceId });
+        message = 'Suscripción mensual actualizada.';
+        break;
+      }
+      case 'saas-payment': {
+        const sub = (S.admin?.saasSubscriptions || []).find(s => s.workspace_id === b.workspaceId);
+        await api('/api/admin/saas-payments', 'POST', {
+          ...b,
+          subscriptionId: sub?.id || null,
+          advanceDueDate: Boolean(b.advanceDueDate),
+          currentDueDate: sub?.next_due_date || null
+        });
+        message = 'Pago registrado y conciliado.';
+        break;
+      }
+      case 'saas-gen-link': {
+        const workspaceId = form.dataset.id;
+        const ws = (S.admin?.workspaces || []).find(w => w.id === workspaceId);
+        const res = await api('/api/admin/saas-payment-link', 'POST', {
+          ...b,
+          workspaceId,
+          workspaceName: ws?.name || workspaceId
+        });
+        const box = $('#saas-link-result');
+        if (box) {
+          if (res.provider === 'stripe' && res.url) {
+            box.innerHTML = `<div style="padding:12px;border-radius:10px;background:#ecfdf5;border:1px solid #a7f3d0">
+              <div class="tiny" style="font-weight:700;color:#065f46;margin-bottom:6px">Link de pago Stripe listo:</div>
+              <div style="display:flex;gap:8px;align-items:center">
+                <input class="field-input" type="text" readonly value="${esc(res.url)}" style="font-size:11.5px;flex:1" onclick="this.select()" />
+                <button type="button" class="btn small primary" onclick="navigator.clipboard?.writeText('${esc(res.url)}'); toast('Link copiado','success')">Copiar</button>
+                <a class="btn small" href="${esc(res.url)}" target="_blank" rel="noopener">Abrir</a>
+              </div>
+            </div>`;
+          } else {
+            const wd = res.wallbitDetails || {};
+            const summary = [
+              `Abono ${b.periodMonth}: ${b.amount} ${b.currency}`,
+              `Referencia: ${res.reference}`,
+              wd.holderName ? `Titular: ${wd.holderName}` : '',
+              wd.aliasArs ? `Alias ARS: ${wd.aliasArs}` : '',
+              wd.cvuArs ? `CVU ARS: ${wd.cvuArs}` : '',
+              wd.achAccount ? `ACH Cuenta USD: ${wd.achAccount} (Routing ${wd.achRouting || '-'})` : ''
+            ].filter(Boolean).join('\n');
+            box.innerHTML = `<div style="padding:12px;border-radius:10px;background:#f0fdf4;border:1px solid #bbf7d0">
+              <div class="tiny" style="font-weight:700;color:#166534;margin-bottom:6px">Instrucciones de transferencia Wallbit (${esc(res.reference)}):</div>
+              <textarea class="field-input" rows="4" readonly style="font-size:12px;width:100%" id="wb-copy-text">${esc(summary)}</textarea>
+              <div style="margin-top:8px;display:flex;justify-content:flex-end">
+                <button type="button" class="btn small primary" onclick="navigator.clipboard?.writeText(document.getElementById('wb-copy-text').value); toast('Datos Wallbit copiados','success')">Copiar para enviar</button>
+              </div>
+            </div>`;
+          }
+        }
+        await refresh();
+        render();
+        return;
       }
       case 'forgot-password': {
         try {
