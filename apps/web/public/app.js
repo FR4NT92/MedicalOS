@@ -609,6 +609,12 @@ async function supabaseApi(path, method = 'GET', body = null, headers = {}) {
       if (integId === 'arca' && (!configObj.cuit || !configObj.puntoVenta)) {
         throw Error('Para conectar ARCA debes ingresar el CUIT emisor y Punto de Venta.');
       }
+      if (integId === 'arca' && configObj.certPem && !String(configObj.certPem).includes('BEGIN CERTIFICATE')) {
+        throw Error('El Certificado Digital (.crt) debe contener el bloque -----BEGIN CERTIFICATE-----.');
+      }
+      if (integId === 'arca' && configObj.keyPem && !String(configObj.keyPem).includes('BEGIN')) {
+        throw Error('La Clave Privada (.key) debe contener el bloque -----BEGIN PRIVATE KEY----- o RSA PRIVATE KEY.');
+      }
       if (integId === 'highlevel' && (!configObj.locationId || !configObj.apiKey)) {
         throw Error('Para conectar el Conector CRM debes ingresar Location ID y API Key.');
       }
@@ -732,7 +738,22 @@ async function supabaseApi(path, method = 'GET', body = null, headers = {}) {
       throw Error(`${item.name} no está conectada. Configura y activa las credenciales primero.`);
     }
     const cfg = typeof item.config === 'string' ? JSON.parse(item.config || '{}') : (item.config || {});
-    if (integId === 'arca' && (!cfg.cuit || !cfg.puntoVenta)) throw Error('Faltan CUIT emisor y Punto de Venta de ARCA.');
+    if (integId === 'arca') {
+      if (!cfg.cuit || !cfg.puntoVenta) throw Error('Faltan CUIT emisor y Punto de Venta de ARCA.');
+      if (!cfg.certPem || !cfg.keyPem) {
+        throw Error('Falta cargar el Certificado Digital (.crt) y la Clave Privada (.key) para autenticar contra WSAA de ARCA.');
+      }
+      const aRes = await fetch(`${SUPABASE_CONFIG.url}/functions/v1/arca-wsfe`, {
+        method: 'POST',
+        headers: authHeaders,
+        body: JSON.stringify({ action: 'test', workspaceId: currentWorkspaceId })
+      });
+      const aData = await aRes.json().catch(() => ({}));
+      if (!aRes.ok || !aData.ok) {
+        throw Error(aData.error || 'Error validando conexión con ARCA (WSAA / WSFEv1).');
+      }
+      return aData;
+    }
     if (integId === 'highlevel') {
       if (!cfg.locationId || !cfg.apiKey) throw Error('Faltan Location ID y API Key del Conector CRM.');
       const tRes = await fetch(`${SUPABASE_CONFIG.url}/functions/v1/ghl-outbound`, {
@@ -2094,14 +2115,33 @@ async function supabaseApi(path, method = 'GET', body = null, headers = {}) {
     if (!cfg.cuit || !cfg.puntoVenta) {
       throw Error('Falta configurar el CUIT emisor y Punto de Venta en ARCA.');
     }
+    if (!cfg.certPem || !cfg.keyPem) {
+      throw Error('Falta cargar el Certificado Digital (.crt) y Clave Privada (.key) en Conexiones e Integraciones → ARCA para obtener CAE oficial.');
+    }
     const amountCents = Math.round(Number(body.amount) * 100);
     if (!Number.isFinite(amountCents) || amountCents <= 0) throw Error('Importe inválido.');
     const pat = (S.data?.patients || []).find(p => p.id === body.patientId);
-    const invType = (body.invoiceType === 'C' || body.invoiceType === 'Factura C') ? 'C' : 'B';
-    const seq = String((S.data?.invoices?.length || 0) + 1).padStart(8, '0');
-    const ptoVta = String(cfg.puntoVenta || '0001').padStart(5, '0');
-    const cae = String(BigInt('7' + Math.floor(Math.random() * 900000000000 + 100000000000)));
-    const caeExp = new Date(Date.now() + 10 * 86400000).toISOString();
+    const invType = (body.invoiceType === 'A' || body.invoiceType === 'Factura A')
+      ? 'A'
+      : ((body.invoiceType === 'B' || body.invoiceType === 'Factura B') ? 'B' : 'C');
+
+    const arcaRes = await fetch(`${SUPABASE_CONFIG.url}/functions/v1/arca-wsfe`, {
+      method: 'POST',
+      headers: authHeaders,
+      body: JSON.stringify({
+        action: 'emit',
+        workspaceId: currentWorkspaceId,
+        invoiceType: invType,
+        amount: Number(body.amount),
+        concept: body.concept,
+        docNumber: pat?.dni || ''
+      })
+    });
+    const arcaData = await arcaRes.json().catch(() => ({}));
+    if (!arcaRes.ok || !arcaData.ok || !arcaData.cae) {
+      throw Error(arcaData.error || 'ARCA no pudo autorizar el comprobante.');
+    }
+
     const newInv = {
       id: 'inv-' + makeId().slice(0, 8),
       workspace_id: currentWorkspaceId,
@@ -2109,12 +2149,12 @@ async function supabaseApi(path, method = 'GET', body = null, headers = {}) {
       concept: body.concept,
       amount_cents: amountCents,
       invoice_type: invType,
-      invoice_number: `${ptoVta}-${seq}`,
-      doc_type: '96',
-      doc_number: pat?.dni || '',
-      cae,
-      cae_expiration: caeExp,
-      qr_url: `https://www.afip.gob.ar/fe/qr/?p=${btoa(JSON.stringify({ ver: 1, cuit: Number(String(cfg.cuit).replace(/\D/g, '')), ptoVta: Number(cfg.puntoVenta || 1), nroCmp: Number(seq), cae: Number(cae) }))}`,
+      invoice_number: arcaData.invoiceNumber,
+      doc_type: arcaData.docType || '96',
+      doc_number: arcaData.docNumber || pat?.dni || '',
+      cae: arcaData.cae,
+      cae_expiration: arcaData.caeExpiration,
+      qr_url: arcaData.qrUrl,
       status: 'ISSUED',
       created_at: new Date().toISOString()
     };
@@ -2127,7 +2167,7 @@ async function supabaseApi(path, method = 'GET', body = null, headers = {}) {
       const err = await res.json().catch(() => ({}));
       throw Error(err.message || 'Error al registrar comprobante en Supabase.');
     }
-    return { ...newInv, patientId: newInv.patient_id, amountCents: newInv.amount_cents, caeVto: caeExp };
+    return { ...newInv, patientId: newInv.patient_id, amountCents: newInv.amount_cents, caeVto: arcaData.caeExpiration };
   }
 
   const writeInvAudit = (action, entityId, details) => fetch(`${SUPABASE_CONFIG.url}/rest/v1/audit_logs`, {
@@ -10298,11 +10338,34 @@ function configIntegrationDialog(id) {
       field('Public Key *', 'publicKey', 'text', cfg.publicKey || '', 'required placeholder="APP_USR-..."') +
       selectField('Entorno', 'sandbox', [['false', 'Producción Oficial'], ['true', 'Sandbox / Pruebas']], cfg.sandbox ? 'true' : 'false');
   } else if (id === 'arca') {
-    fields = field('CUIT Emisor de la Clínica *', 'cuit', 'text', cfg.cuit || '', 'required placeholder="30-12345678-9"') +
-      field('Punto de Venta Autorizado *', 'puntoVenta', 'text', cfg.puntoVenta || '0001', 'required placeholder="0001"') +
-      field('Ruta o Nombre del Certificado (.crt)', 'certPath', 'text', cfg.certPath || '', 'placeholder="/certs/clinica.crt"', true) +
-      field('Ruta de la Clave Privada (.key)', 'privateKeyPath', 'text', cfg.privateKeyPath || '', 'placeholder="/certs/clinica.key"', true) +
-      selectField('Ambiente fiscal', 'ambiente', [['homologacion', 'Homologación (Testing oficial ARCA)'], ['produccion', 'Producción Oficial']], cfg.ambiente || 'homologacion');
+    fields = `<div style="grid-column:span 2;background:var(--surface-alt);border:1px solid var(--border);border-radius:10px;padding:12px 14px;margin-bottom:4px">
+      <div style="font-size:12px;font-weight:700;color:var(--text);margin-bottom:4px">Facturación Electrónica ARCA (WSAA + WSFEv1)</div>
+      <div style="font-size:11.5px;color:var(--text-muted);line-height:1.4">Cargá el <b>CUIT</b>, el <b>Punto de Venta Web Service</b> y subí los archivos <b>.crt</b> y <b>.key</b> tramitados por la Dra. o su contador en el portal de ARCA. El sistema firma el LoginTicket (WSAA) y obtiene el <b>CAE oficial</b> automáticamente.</div>
+    </div>` +
+      field('CUIT Emisor de la Clínica *', 'cuit', 'text', cfg.cuit || '', 'required placeholder="27-12345678-9"') +
+      field('Punto de Venta Web Service *', 'puntoVenta', 'text', cfg.puntoVenta || '0002', 'required placeholder="0002"') +
+      selectField('Condición Fiscal (Comprobante por defecto)', 'condicionIva', [['C', 'Monotributo / Exento (Factura C)'], ['B', 'Responsable Inscripto (Factura B / A)']], cfg.condicionIva || 'C') +
+      selectField('Ambiente fiscal', 'ambiente', [['homologacion', 'Homologación (Testing oficial ARCA)'], ['produccion', 'Producción Oficial']], cfg.ambiente || 'homologacion') +
+      `<div class="form-field" style="grid-column:span 2">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px">
+          <label style="margin:0">Certificado Digital (.crt / .pem) *</label>
+          <label class="btn small" style="cursor:pointer;margin:0">
+            Cargar archivo .crt
+            <input type="file" accept=".crt,.pem,.cer,.txt" style="display:none" onchange="(async e=>{const f=e.target.files?.[0];if(f){document.getElementById('arca-cert-pem').value=await f.text();toast('Certificado .crt cargado');}})(event)" />
+          </label>
+        </div>
+        <textarea id="arca-cert-pem" name="certPem" rows="4" class="field-input" style="font-family:monospace;font-size:11px;width:100%" placeholder="-----BEGIN CERTIFICATE-----&#10;...&#10;-----END CERTIFICATE-----">${esc(cfg.certPem || '')}</textarea>
+      </div>
+      <div class="form-field" style="grid-column:span 2">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px">
+          <label style="margin:0">Clave Privada (.key) *</label>
+          <label class="btn small" style="cursor:pointer;margin:0">
+            Cargar archivo .key
+            <input type="file" accept=".key,.pem,.txt" style="display:none" onchange="(async e=>{const f=e.target.files?.[0];if(f){document.getElementById('arca-key-pem').value=await f.text();toast('Clave privada .key cargada');}})(event)" />
+          </label>
+        </div>
+        <textarea id="arca-key-pem" name="keyPem" rows="4" class="field-input" style="font-family:monospace;font-size:11px;width:100%" placeholder="-----BEGIN PRIVATE KEY-----&#10;...&#10;-----END PRIVATE KEY-----">${esc(cfg.keyPem || '')}</textarea>
+      </div>`;
   } else if (id === 'ai') {
     const defaultModelByProvider = {
       openai: 'gpt-4o-mini',
