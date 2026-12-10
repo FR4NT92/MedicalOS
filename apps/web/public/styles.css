@@ -102,17 +102,23 @@
 .agenda-pill .dot{width:8px;height:8px;border-radius:50%;display:inline-block}
 
 /* --- HISTORIAL MÉDICO INTEGRAL --- */
-.record-layout-full{display:block;width:100%;max-width:1120px;margin:0 auto;min-width:0}
-.omni-container{display:grid;grid-template-columns:235px minmax(0,780px);gap:18px;align-items:start}
-.omni-feed{min-width:0;max-width:780px}
-.omni-entry-card{min-width:0;overflow-wrap:anywhere}
+.record-layout-full{display:block;width:100%;max-width:960px;margin:0 auto;min-width:0}
+.omni-container{display:grid;grid-template-columns:205px minmax(0,680px);gap:14px;align-items:start}
+.omni-feed{min-width:0;max-width:680px}
+.omni-entry-card{min-width:0;overflow-wrap:anywhere;border:1px solid #e4ece0;border-radius:10px;padding:12px 15px;background:#ffffff;margin-bottom:10px;box-shadow:0 1px 4px rgba(0,0,0,0.02)}
 @media(max-width:900px){.omni-container{grid-template-columns:1fr}}
-.omni-side-nav{display:flex;flex-direction:column;gap:4px}
-.omni-side-nav-btn{display:flex;align-items:center;justify-content:space-between;width:100%;text-align:left;padding:7px 10px;border-radius:7px;font-size:12px;font-weight:600;color:#2c4a39;background:transparent;border:1px solid transparent;cursor:pointer;transition:all .15s ease}
+.omni-side-nav{display:flex;flex-direction:column;gap:3px}
+.omni-side-nav-btn{display:flex;align-items:center;justify-content:space-between;width:100%;text-align:left;padding:6px 9px;border-radius:7px;font-size:11.5px;font-weight:600;color:#2c4a39;background:transparent;border:1px solid transparent;cursor:pointer;transition:all .15s ease}
 .omni-side-nav-btn:hover{background:#edf5ee;border-color:#d2e3d4}
 .omni-side-nav-btn.active{background:#1b4c37;color:#ffffff;border-color:#1b4c37}
-.hcd-subtle-links{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:10px;font-size:11.5px;color:#526058}
+.hcd-subtle-links{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:8px;font-size:11.5px;color:#526058}
 .panel-sub,.patient-sub,.stat-bottom,.footnote,.page-heading p,.record-hash{color:#526058 !important}
+.app-shell.sidebar-collapsed .sidebar{transform:translateX(-100%);transition:transform .2s ease}
+.app-shell.sidebar-collapsed .sidebar.open{transform:none;box-shadow:0 0 0 100vw #17372e55}
+.app-shell.sidebar-collapsed .main-wrap{margin-left:0}
+.app-shell.sidebar-collapsed .mobile-toggle{display:inline-flex}
+.page-heading .actions{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.page-heading .actions .btn,.btn.small{min-height:34px;padding:6px 12px;font-size:11.5px;white-space:nowrap}
 
 .omni-sidebar{background:#fbfdfa;border:1px solid #e4ece0;border-radius:10px;padding:14px;display:flex;flex-direction:column;gap:14px}
 .omni-sidebar-title{font-size:11px;font-weight:750;text-transform:uppercase;color:#496b58;letter-spacing:0.5px;margin-bottom:6px}
@@ -120,11 +126,11 @@
 .omni-filter-chip:hover, .hcd-filter-chip:hover{background:#eef6ec}
 .omni-filter-chip.active, .hcd-filter-chip.active{background:#2a6845;color:#fff;font-weight:600}
 
-.omni-entry-card{border:1px solid #e4ece0;border-radius:10px;padding:16px 20px;background:#ffffff;margin-bottom:14px;box-shadow:0 1px 4px rgba(0,0,0,0.02)}
-.omni-entry-date{font-size:12px;font-weight:700;color:#e67e22;margin-bottom:4px}
-.omni-entry-author{font-size:12px;color:#3d5648;margin-bottom:8px;display:flex;align-items:center;gap:6px}
-.omni-entry-problem{font-size:14px;font-weight:700;color:#18362b;padding-bottom:8px;border-bottom:1px solid #edf2e8;margin-bottom:10px}
-.omni-entry-body{font-size:13px;color:#2c3e34;line-height:1.65;white-space:pre-wrap}
+.omni-entry-card{border:1px solid #e4ece0;border-radius:10px;padding:12px 15px;background:#ffffff;margin-bottom:10px;box-shadow:0 1px 4px rgba(0,0,0,0.02)}
+.omni-entry-date{font-size:11.5px;font-weight:700;color:#e67e22;margin-bottom:2px}
+.omni-entry-author{font-size:11.5px;color:#3d5648;margin-bottom:6px;display:flex;align-items:center;gap:6px}
+.omni-entry-problem{font-size:13.5px;font-weight:700;color:#18362b;padding-bottom:6px;border-bottom:1px solid #edf2e8;margin-bottom:8px}
+.omni-entry-body{font-size:12.5px;color:#2c3e34;line-height:1.5;white-space:normal}
 
 .attachment-chip{display:inline-flex;align-items:center;gap:7px;padding:6px 11px;border-radius:8px;background:#f3f7f2;border:1px solid #d4e2d2;font-size:11.5px;color:#1e4331;cursor:pointer;margin:4px 6px 4px 0;text-decoration:none;transition:background .15s ease}
 .attachment-chip:hover{background:#e5f0e3;border-color:#b4ccb0}

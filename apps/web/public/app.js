@@ -2934,8 +2934,9 @@ function shell() {
   const u = S.session?.user;
   const d = S.data;
 
+  const collapseSidebar = S.view !== 'home' && !(isAdmin && !S.supportMode && S.view === 'admin');
   $('#app').innerHTML = `
-  <div class="app-shell ${PREVIEW ? 'is-preview' : ''}">
+  <div class="app-shell ${PREVIEW ? 'is-preview' : ''} ${collapseSidebar ? 'sidebar-collapsed' : ''}">
     <aside class="sidebar ${S.mobile ? 'open' : ''}">
       ${brand()}
       <nav aria-label="Navegación principal" class="sidebar-nav">
@@ -2983,11 +2984,10 @@ function shell() {
               ${navItem('specialty', 'activity')}
             </div>
 
-            ${(hasFeature('hospitalDay') || hasFeature('pipeline')) ? `
+            ${hasFeature('hospitalDay') ? `
               <div class="nav-section">
-                <div class="nav-group">${hasFeature('hospitalDay') ? 'Procedimientos & Admisión' : 'Admisión & Consultas'}</div>
-                ${hasFeature('hospitalDay') ? navItem('hospitalDay', 'activity', (d?.medicalOrders || []).filter(o => o.status === 'PENDING' || o.status === 'IN_PROGRESS').length) : ''}
-                ${hasFeature('pipeline') ? navItem('pipeline', 'pipeline', (d?.leads || []).filter(l => l.status === 'NEW').length) : ''}
+                <div class="nav-group">Procedimientos</div>
+                ${navItem('hospitalDay', 'activity', (d?.medicalOrders || []).filter(o => o.status === 'PENDING' || o.status === 'IN_PROGRESS').length)}
               </div>
             ` : ''}
 
@@ -6122,7 +6122,7 @@ function inventoryView() {
   }).filter(x => x && x.daysLeft <= 120).sort((a, b) => a.daysLeft - b.daysLeft);
 
   return heading('Inventario e insumos', 'Control y gestión en tiempo real de insumos, lotes, materiales descartables, instrumental y fármacos.',
-    btn('Cargar por Foto / Doc (IA)', 'open-inventory-ai-import', 'spark') + btn('Crear Lote', 'new-inventory-lot', 'box') + btn('Nuevo Insumo', 'new-inventory', 'plus', 'primary')
+    btn('Cargar Foto / Doc', 'open-inventory-ai-import', 'spark') + btn('Crear Lote', 'new-inventory-lot', 'box') + btn('Nuevo Insumo', 'new-inventory', 'plus', 'primary')
   ) +
   `<div class="stats" style="grid-template-columns:repeat(4,minmax(0,1fr))">
     ${stat('Insumos registrados', inv.length, 'box', 'Catálogo de insumos')}
@@ -6316,11 +6316,11 @@ function billingView() {
   const arcaConnected = Boolean(arcaInteg && arcaInteg.status === 'CONNECTED');
 
   return heading('Facturación y Presupuestos', 'Control categorizado de ingresos (señas, pagos totales, cuotas), egresos operativos, facturación ARCA y presupuestos clínicos personalizados con IA.',
-    btn('Presupuesto Personalizado IA', 'new-quote', 'spark') +
-    btn('Cargar Factura por Foto (IA)', 'open-invoice-ai-import', 'upload') +
+    btn('Presupuesto IA', 'new-quote', 'spark') +
+    btn('Facturar Foto', 'open-invoice-ai-import', 'upload') +
     btn('Registrar Egreso', 'new-expense', 'wallet') +
-    btn('Emitir Factura ARCA', 'new-invoice', 'file') +
-    btn('Registrar Ingreso / Seña', 'new-payment', 'plus', 'primary')
+    btn('Factura ARCA', 'new-invoice', 'file') +
+    btn('Registrar Ingreso', 'new-payment', 'plus', 'primary')
   ) +
   `<div class="stats" style="grid-template-columns:repeat(4,minmax(0,1fr))">
     ${stat('Ingresos Totales', fmtMoney(totalIncome), 'wallet', `Señas: ${fmtMoney(totalDeposits)} · Tratamientos: ${fmtMoney(totalFullTreatments)}`, true)}
@@ -10828,13 +10828,8 @@ function assistantDialog() {
         </div>
       </div>
       <div class="chat-messages" id="chat-messages">${chatHtml()}</div>
-      <div class="suggestions">
-        <button type="button" data-action="chat-suggestion" data-text="Resumen de la agenda de hoy">Agenda de hoy</button>
-        <button type="button" data-action="chat-suggestion" data-text="Turnos pendientes de confirmar">Turnos pendientes</button>
-        <button type="button" data-action="chat-suggestion" data-text="Resumen de cobros del día">Cobros del día</button>
-        <button type="button" data-action="chat-suggestion" data-text="Cuántos pacientes hay registrados">Total pacientes</button>
-      </div>
       <form class="chat-form" data-form="chat">
+        <button type="button" class="chat-mic-btn" id="btn-chat-clip" title="Adjuntar foto para analizar con IA" aria-label="Adjuntar foto"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21.44 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48"/></svg></button>
         <input name="text" id="chat-input" aria-label="Consulta médica u operativa" placeholder="Escribí una consulta o usá el micrófono…" required maxlength="1000" autocomplete="off">
         <button type="button" class="chat-mic-btn" id="chat-mic-btn" data-action="chat-mic" aria-label="Dictar por voz" title="Dictar consulta por voz">${MIC_SVG}</button>
         <button type="submit" class="btn primary" aria-label="Enviar">${icon('send', 16)}</button>
@@ -10846,6 +10841,31 @@ function assistantDialog() {
   const box = $('#chat-messages');
   if (box) box.scrollTop = box.scrollHeight;
   setTimeout(() => {
+    $('#btn-chat-clip')?.addEventListener('click', () => {
+      const picker = document.createElement('input');
+      picker.type = 'file';
+      picker.accept = 'image/*';
+      picker.onchange = async () => {
+        const f = picker.files?.[0];
+        if (!f) return;
+        const { base64 } = await fileToBase64(f);
+        const userNote = ($('#chat-input')?.value || '').trim();
+        S.chat.push({ role: 'user', time: nowTimeLabel(), text: `${userNote ? userNote + '\n' : ''}[Foto adjunta: ${f.name}]` });
+        assistantDialog();
+        try {
+          const vRes = await api('/api/copilot/vision', 'POST', {
+            imageBase64: base64,
+            mimeType: f.type || 'image/jpeg',
+            prompt: userNote || 'Analizá esta imagen médica/clínica u operativa en español y resumí los hallazgos clave para la doctora.'
+          });
+          S.chat.push({ role: 'assistant', time: nowTimeLabel(), text: vRes.answer || 'Imagen analizada.' });
+        } catch (err) {
+          S.chat.push({ role: 'assistant', time: nowTimeLabel(), text: err.message || 'No se pudo analizar la imagen.' });
+        }
+        assistantDialog();
+      };
+      picker.click();
+    });
     $('#btn-chat-upload-kb')?.addEventListener('click', () => {
       const picker = document.createElement('input');
       picker.type = 'file';
