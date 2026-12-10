@@ -39,7 +39,7 @@ const titles = {
   records: 'Historia clínica',
   staff: 'Equipo y Personal',
   inventory: 'Inventario e insumos',
-  billing: 'Cobros y facturación',
+  billing: 'Facturación y Presupuestos',
   saasBilling: 'Cobros y Suscripciones',
   analytics: 'Rendimiento',
   integrations: 'Conexiones e Integraciones',
@@ -2474,10 +2474,21 @@ async function supabaseApi(path, method = 'GET', body = null, headers = {}) {
     }
     const cfg = typeof aiInteg.config === 'string' ? JSON.parse(aiInteg.config || '{}') : (aiInteg.config || {});
     const customInstr = S.data?.settings?.assistantInstructions ? ` Instrucciones de la clínica: ${S.data.settings.assistantInstructions}.` : '';
+    const kbDocs = Array.isArray(S.data?.settings?.aiKnowledgeBase) ? S.data.settings.aiKnowledgeBase : [];
+    let kbContext = '';
+    if (kbDocs.length) {
+      const qWords = rawText.toLowerCase().split(/\s+/).filter(w => w.length > 3);
+      const scored = kbDocs.map(doc => {
+        const hay = `${doc.title || ''} ${doc.summary || ''} ${doc.content || ''}`.toLowerCase();
+        const hits = qWords.reduce((acc, w) => acc + (hay.includes(w) ? 1 : 0), 0);
+        return { doc, hits };
+      }).sort((a, b) => b.hits - a.hits).slice(0, 4);
+      kbContext = '\nMemoria y documentos cargados por la doctora:\n' + scored.map(({ doc }) => `[${doc.title}]: ${String(doc.summary || doc.content || '').slice(0, 1200)}`).join('\n');
+    }
     const patList = (S.data?.patients || []).slice(0, 60).map(p => `${p.id}:${nameOf(p)}`).join(', ');
     const apptList = todayAppts.slice(0, 40).map(a => `${a.id}:${nameOf(patientBy(a.patientId))}@${fmtTime(a.startAt)}(${a.status})`).join(', ');
     const sysPrompt = `Eres el Asistente Clínico Operativo nativo de Abundance Clinic OS. Responde en español, claro y breve.
-Fecha actual: ${dateKey()}. Clínica: ${S.data?.workspace?.name || 'Clínica'}.${customInstr}
+Fecha actual: ${dateKey()}. Clínica: ${S.data?.workspace?.name || 'Clínica'}.${customInstr}${kbContext}
 Módulos disponibles para navegar: home, schedule (Agenda), patients (Pacientes), records (Historias Clínicas), pipeline (Seguimiento), hospitalDay (Hospital de Día), billing (Cobros), inventory (Inventario), analytics (Rendimiento), integrations (Integraciones), settings (Configuración).
 Pacientes (${(S.data?.patients || []).length}): ${patList || 'ninguno'}.
 Turnos activos (${todayAppts.length}): ${apptList || 'ninguno'}.
@@ -2553,6 +2564,62 @@ Acciones válidas:
     }
     const parsed = parseActionFromAnswer(rawAnswer);
     return { answer: parsed.answer, action: parsed.action, source, externalModel: true };
+  }
+
+  if (path === '/api/copilot/vision' && method === 'POST') {
+    const aiInteg = await fetchWorkspaceIntegration('ai');
+    if (!aiInteg || aiInteg.status !== 'CONNECTED') {
+      throw Error('Conectá un proveedor de IA (Gemini, OpenAI o Claude) en Conexiones e Integraciones para analizar fotos o documentos.');
+    }
+    const cfg = typeof aiInteg.config === 'string' ? JSON.parse(aiInteg.config || '{}') : (aiInteg.config || {});
+    const prompt = String(body?.prompt || 'Analizá este documento.');
+    const imageBase64 = String(body?.imageBase64 || '');
+    const mimeType = String(body?.mimeType || 'image/jpeg');
+    const textContent = String(body?.textContent || '');
+
+    let rawAnswer = '';
+    if (cfg.provider === 'gemini' && cfg.apiKey) {
+      const parts = [{ text: textContent ? `${prompt}\n\nContenido del documento:\n${textContent.slice(0, 24000)}` : prompt }];
+      if (imageBase64) parts.push({ inline_data: { mime_type: mimeType, data: imageBase64 } });
+      const gRes = await callGeminiWithFallback(cfg.apiKey, { contents: [{ parts }] }, cfg.model);
+      if (!gRes.text) throw Error(gRes.error || 'Gemini no pudo analizar el archivo.');
+      rawAnswer = gRes.text;
+    } else if (cfg.provider === 'anthropic' && cfg.apiKey) {
+      const contentArr = [];
+      if (imageBase64) {
+        contentArr.push({ type: 'image', source: { type: 'base64', media_type: mimeType, data: imageBase64 } });
+      }
+      contentArr.push({ type: 'text', text: textContent ? `${prompt}\n\nDocumento:\n${textContent.slice(0, 24000)}` : prompt });
+      const aRes = await fetch('https://api.anthropic.com/v1/messages', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'x-api-key': cfg.apiKey,
+          'anthropic-version': '2023-06-01',
+          'anthropic-dangerous-direct-browser-access': 'true'
+        },
+        body: JSON.stringify({ model: cfg.model || 'claude-3-5-sonnet-latest', max_tokens: 1400, messages: [{ role: 'user', content: contentArr }] })
+      });
+      const aData = await aRes.json().catch(() => ({}));
+      if (!aData?.content?.[0]?.text) throw Error(aData?.error?.message || 'Claude no pudo analizar el archivo.');
+      rawAnswer = aData.content[0].text;
+    } else if (cfg.apiKey) {
+      const contentArr = [{ type: 'text', text: textContent ? `${prompt}\n\nDocumento:\n${textContent.slice(0, 24000)}` : prompt }];
+      if (imageBase64) {
+        contentArr.push({ type: 'image_url', image_url: { url: `data:${mimeType};base64,${imageBase64}` } });
+      }
+      const oRes = await fetch('https://api.openai.com/v1/chat/completions', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${cfg.apiKey}` },
+        body: JSON.stringify({ model: cfg.model || 'gpt-4o-mini', messages: [{ role: 'user', content: contentArr }] })
+      });
+      const oData = await oRes.json().catch(() => ({}));
+      if (!oData?.choices?.[0]?.message?.content) throw Error(oData?.error?.message || 'OpenAI no pudo analizar el archivo.');
+      rawAnswer = oData.choices[0].message.content;
+    } else {
+      throw Error('Falta configurar la API Key de IA.');
+    }
+    return { ok: true, answer: rawAnswer };
   }
 
   if (path === '/api/copilot/transcribe' && method === 'POST') {
@@ -4444,7 +4511,7 @@ function scheduleView() {
   } else {
     // VISTA CRONOLÓGICA (DÍA / SEMANA)
     if (S.calendar === 'day') {
-      const keys = new Set(Array.from({ length: 18 }, (_, i) => `${String(9 + Math.floor(i / 2)).padStart(2, '0')}:${i % 2 ? '30' : '00'}`));
+      const keys = new Set(Array.from({ length: 12 }, (_, i) => `${String(9 + i).padStart(2, '0')}:00`));
       for (const a of chosen) keys.add(fmtTime(a.startAt));
       mainScheduleHtml = [...keys].sort().map(t => {
         const slotIso = localAt(S.date, t);
@@ -4923,6 +4990,16 @@ function fmtOmniDate(isoStr) {
   return `${time} - ${capDay} ${dayNum} De ${capMonth}`;
 }
 
+function formatLegalDoctorSignature(r) {
+  const rawAuthor = String(r?.author || '').trim();
+  if (isMattioliBrand() && (!rawAuthor || /mattioli|admin\s+doctora|bioqu[ií]mica/i.test(rawAuthor))) {
+    return 'Dra. Maria Jose Mattioli · M.N. 100.330';
+  }
+  const cleanName = rawAuthor.replace(/^Admin\s+/i, '').trim() || 'Profesional Médico';
+  const lic = r?.license ? ` · M.N. ${r.license}` : '';
+  return `${cleanName}${lic}`;
+}
+
 function recordCard(r) {
   const content = typeof r.content === 'object' && r.content !== null ? r.content : { subjective: String(r.content || '') };
   const hasSoap = Boolean(content.subjective || content.objective || content.assessment || content.plan);
@@ -4937,7 +5014,7 @@ function recordCard(r) {
         <div class="omni-entry-date">${fmtOmniDate(r.createdAt)}</div>
         <div class="omni-entry-author">
           ${icon('user', 14)}
-          <span><b>${esc(r.author || 'Profesional Médico')}</b>${r.license ? ` - MN: ${esc(r.license)}` : ''} ${r.specialty ? `(${esc(r.specialty)})` : ''}</span>
+          <span><b>${esc(formatLegalDoctorSignature(r))}</b></span>
         </div>
       </div>
       <div class="flex" style="gap:6px;flex-wrap:wrap">
@@ -5327,12 +5404,29 @@ function renderSpecialtyClinicalPanel(p) {
 
   if (prof.key === 'INTEGRATIVE') {
     const ip = mh.integrativePlan || {};
+    const patRecords = (S.data?.records || []).filter(r => r.patientId === p.id);
+    const patOrders = (S.data?.medicalOrders || []).filter(o => o.patientId === p.id);
+    const patPrescriptions = (S.data?.prescriptions || []).filter(pr => pr.patientId === p.id);
+    const patQuotes = (S.data?.quotes || []).filter(q => q.patientId === p.id);
+
+    const hceDiagnoses = patRecords.map(r => r.problem || r.title).filter(Boolean).slice(0, 4).join(' · ');
+    const hcePlan = patRecords.map(r => r.content?.plan || '').filter(Boolean)[0] || '';
+    const hceStudies = patRecords.filter(r => /lab|estudio|ecograf|doppler|test/i.test(r.title || r.problem || '')).map(r => r.title || r.problem).slice(0, 4).join(' · ');
+    const hceTherapies = patOrders.map(o => `${o.therapyType || o.resource || 'Terapia'} (${o.sessionNumber || 1}/${o.totalSessions || 1})`).join(', ')
+      || (patQuotes[0]?.title || '');
+    const hceMeds = [mh.medications, patPrescriptions.map(pr => pr.content).filter(Boolean)[0]].filter(Boolean).join(' · ');
+    const hceAllergies = mh.allergies ? `Alergias declaradas: ${mh.allergies}. ` : '';
+
+    const val = (saved, derived) => (saved !== undefined && saved !== null && String(saved).trim() !== '') ? saved : (derived || '');
+
+    const hasSavedPhases = Boolean(ip.updatedAt || ip.fase1 || ip.fase2 || ip.fase3);
+
     return `
       <section class="panel">
         <div class="panel-header">
           <div>
             <h2>Protocolo Clínico, Sueroterapia & Instructivo de Enfermería</h2>
-            <p class="panel-sub">Plan terapéutico funcional personalizado de ${esc(nameOf(p))} · Selección de lotes FEFO y descarga en PDF.</p>
+            <p class="panel-sub">Datos derivados de la Historia Clínica de ${esc(nameOf(p))}.</p>
           </div>
           <div class="flex" style="gap:8px;flex-wrap:wrap">
             <button type="button" class="btn small" data-action="ai-generate-protocol" data-id="${p.id}" style="background:#f0fdf4;border-color:#bbf7d0;color:#0d6e66;font-weight:700">${icon('spark', 13)} Generar con IA + Stock FEFO</button>
@@ -5340,19 +5434,32 @@ function renderSpecialtyClinicalPanel(p) {
           </div>
         </div>
         <div class="panel-body">
+          ${hasSavedPhases ? `
+            <div style="background:#f8fbf9;border:1px solid #cce3d2;border-radius:10px;padding:12px 14px;margin-bottom:14px">
+              <div class="between" style="margin-bottom:8px;flex-wrap:wrap;gap:6px">
+                <strong style="color:#1b4c37;font-size:13px">${esc(ip.etapaTitulo || 'Protocolo Guardado')}</strong>
+                ${ip.updatedAt ? `<span class="badge green">Guardado ${fmtDate(ip.updatedAt, true)}</span>` : ''}
+              </div>
+              <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:10px;font-size:12px">
+                ${ip.fase1 ? `<div style="background:#fff;border:1px solid #e2e8e2;border-radius:8px;padding:8px 10px"><b style="color:#0d6e66;display:block;margin-bottom:3px">Fase 1</b><div style="white-space:pre-wrap">${esc(ip.fase1)}</div></div>` : ''}
+                ${ip.fase2 ? `<div style="background:#fff;border:1px solid #e2e8e2;border-radius:8px;padding:8px 10px"><b style="color:#0d6e66;display:block;margin-bottom:3px">Fase 2</b><div style="white-space:pre-wrap">${esc(ip.fase2)}</div></div>` : ''}
+                ${ip.fase3 ? `<div style="background:#fff;border:1px solid #e2e8e2;border-radius:8px;padding:8px 10px"><b style="color:#9a7321;display:block;margin-bottom:3px">Fase 3</b><div style="white-space:pre-wrap">${esc(ip.fase3)}</div></div>` : ''}
+              </div>
+            </div>
+          ` : ''}
           <form data-form="specialty-integrative" data-id="${p.id}">
             <div class="form-grid">
-              ${field('Etapa / Título del Ciclo', 'etapaTitulo', 'text', ip.etapaTitulo || 'Signature 16 · 20 · 16 — Etapa 1 · Sueroterapia · Cámara Hiperbárica · Fotobiomodulación', 'placeholder="Ej: Etapa 1 · 16 sueros · 20 cámaras · 16 luz roja"', true)}
-              ${field('Terapia principal (Cámara / Sueroterapia / Fotobiomodulación)', 'therapy', 'text', ip.therapy || 'Cámara Hiperbárica 1,45 ATA · Fotobiomodulación total body · Sueroterapia IV', 'placeholder="Sueroterapia Vitamina C + Glutatión"', true)}
-              ${field('Suplementación oral / Dosis', 'supplements', 'text', ip.supplements || '', 'placeholder="Magnesio 400mg, Omega 3 2g, Vit D3"', true)}
-              ${field('Frecuencia sugerida', 'frequency', 'text', ip.frequency || 'Sem 1–4: 2 jornadas + 1 cámara sola/sem · Sem 5–12: 1 jornada/sem', 'placeholder="1 vez por semana · 8 sesiones"', true)}
-              ${area('⚠ PUNTOS DE ATENCIÓN (Leer antes de cada sesión)', 'puntosAtencion', ip.puntosAtencion || 'Goteo lento los primeros 15 minutos de cada fase.\nVerificar alergias previas, TA y FC sentada y de pie al inicio y al final.\nPunción cuidadosa y movilización suave.', 'style="height:84px"')}
-              ${area('Objetivos terapéuticos', 'objetivos', ip.objetivos || 'Modular inflamación de bajo grado y estrés oxidativo.\nSoporte mitocondrial y recuperación celular.\nRegulación del sistema nervioso autónomo (seguimiento con Polar H10).', 'style="height:84px"')}
-              ${area('Fase 1 — Inducción, Tolerancia y Energía (Fórmula IV / Ampollas / Push)', 'fase1', ip.fase1 || 'SF 250 ml · Sulfato de Magnesio 10% 1g · Vitamina C (agregar al final) · Complejo B · CoQ10 · Oligoelementos (Zn/Mn/Se) · Push lento NAC 5% en SF 100 ml.', 'style="height:84px"')}
-              ${area('Fase 2 — Tejido Conectivo, Mitocondria y Carga Terapéutica', 'fase2', ip.fase2 || 'SF 500 ml · Vitamina C 25g (con G6PD normal) · Aminoácidos / Prolina / Lisina / Glicina · NAD 2% (infundir lento) · CoQ10 · L-carnitina · Ácido tióctico 250mg push lento.', 'style="height:84px"')}
-              ${area('Fase 3 — Sistema Nervioso Autónomo y Consolidación', 'fase3', ip.fase3 || 'SF 500 ml · Vitamina C · Glutamina · Glicina · Taurina · Teanina · Complejo B · Curcuminoides · Ácido tióctico 250mg push.', 'style="height:78px"')}
-              ${area('Instructivo de Enfermería & Monitoreo (Cámara / Luz Roja / Polar H10)', 'instructivoEnfermeria', ip.instructivoEnfermeria || 'Orden de jornada: 1º Cámara Hiperbárica 1,45 ATA (60 min) → 2º Fotobiomodulación (30 min, gafas obligatorias) → 3º Sueroterapia IV (60–90 min).\nOrden de carga IV: SF → magnesio → complejo B y oligoelementos → aminoácidos → Heel → procaína → vitamina C al final.\nUsar siempre el lote con vencimiento más próximo (FEFO).', 'style="height:88px"')}
-              ${area('Plan de estudios / Seguimiento bioquímico', 'planEstudios', ip.planEstudios || 'Verificar laboratorio completo (hemograma, hepatograma, función renal, vitamina D, ferritina, G6PD y pseudocolinesterasa antes de escalar dosis).', 'style="height:64px"', true)}
+              ${field('Etapa / Título del Ciclo', 'etapaTitulo', 'text', val(ip.etapaTitulo, patQuotes[0]?.title || ''), 'placeholder="Sin título aún — se completa desde HCE o con IA"', true)}
+              ${field('Terapia principal (Cámara / Sueroterapia / Fotobiomodulación)', 'therapy', 'text', val(ip.therapy, hceTherapies), 'placeholder="Se desprende de las órdenes / plan del paciente"', true)}
+              ${field('Suplementación oral / Dosis', 'supplements', 'text', val(ip.supplements, hceMeds), 'placeholder="Medicación y suplementación de la HCE"', true)}
+              ${field('Frecuencia sugerida', 'frequency', 'text', val(ip.frequency, ''), 'placeholder="Ej: 1 o 2 veces por semana"', true)}
+              ${area('⚠ PUNTOS DE ATENCIÓN (Leer antes de cada sesión)', 'puntosAtencion', val(ip.puntosAtencion, hceAllergies), 'style="height:84px" placeholder="Alergias, precauciones y controles de signos vitales de la HCE"')}
+              ${area('Objetivos terapéuticos', 'objetivos', val(ip.objetivos, hceDiagnoses ? `Abordaje clínico según HCE: ${hceDiagnoses}` : hcePlan), 'style="height:84px" placeholder="Objetivos terapéuticos según evolución del paciente"')}
+              ${area('Fase 1 — Inducción, Tolerancia y Energía (Fórmula IV / Ampollas / Push)', 'fase1', val(ip.fase1, ''), 'style="height:84px" placeholder="Completar manualmente o con Generar con IA + Stock FEFO"')}
+              ${area('Fase 2 — Tejido Conectivo, Mitocondria y Carga Terapéutica', 'fase2', val(ip.fase2, ''), 'style="height:84px" placeholder="Fórmula Fase 2..."')}
+              ${area('Fase 3 — Sistema Nervioso Autónomo y Consolidación', 'fase3', val(ip.fase3, ''), 'style="height:78px" placeholder="Fórmula Fase 3..."')}
+              ${area('Instructivo de Enfermería & Monitoreo', 'instructivoEnfermeria', val(ip.instructivoEnfermeria, hcePlan), 'style="height:88px" placeholder="Indicaciones para enfermería y rotación FEFO"')}
+              ${area('Plan de estudios / Seguimiento bioquímico', 'planEstudios', val(ip.planEstudios, hceStudies), 'style="height:64px" placeholder="Estudios registrados o solicitados en HCE"', true)}
             </div>
             <div class="dialog-actions" style="margin-top:12px">
               <button class="btn primary" type="submit">${icon('check', 15)} Guardar Protocolo</button>
@@ -5404,7 +5511,7 @@ function specialtyView() {
     : prof.key === 'NUTRITION'
       ? 'Antropometría, composición corporal, IMC automático y metas nutricionales.'
       : prof.key === 'INTEGRATIVE'
-        ? 'Protocolo clínico y de enfermería, sueroterapia, cámara hiperbárica y suplementación.'
+        ? ''
         : 'Triaje rápido, signos vitales (TA, FC, Temp, SatO2) e IMC automático.';
 
   if (!p) {
@@ -5413,7 +5520,7 @@ function specialtyView() {
       ? patients.filter(pt => `${nameOf(pt)} ${pt.dni || ''} ${pt.phone || ''} ${pt.email || ''}`.toLowerCase().includes(q))
       : patients;
     return `
-      ${heading(specialtyNavLabel(), `${prof.label} · ${subDesc}`)}
+      ${heading(specialtyNavLabel(), subDesc ? `${prof.label} · ${subDesc}` : '')}
       <section class="panel">
         <div class="panel-header">
           <div>
@@ -5646,10 +5753,8 @@ function recordsView() {
     !patQuery || [nameOf(pat), pat.dni, pat.coverage, pat.phone].some(x => String(x || '').toLowerCase().includes(patQuery))
   );
 
-  return heading('Historia Clínica Integral', 'Evoluciones médicas, estudios del portal del paciente, comparativa de evolución, órdenes de estudio y consentimientos inmutables.',
+  return heading('Historia Clínica Integral', '',
     p ? `<div class="flex" style="gap:8px;flex-wrap:wrap">
-      <button class="btn small" data-action="clear-record-patient" title="Volver al listado de pacientes">← Todos los pacientes</button>
-      <button class="btn small" data-action="export-complete-hce" data-id="${p.id}" title="Descargar copia completa de la Historia Clínica conforme Ley 26.529">${icon('download', 13)} Exportar HCE (Ley 26.529)</button>
       <button class="btn small" data-action="new-study-order">${icon('file', 13)} Orden de Estudios</button>
       <button class="btn small" data-action="new-attachment">${icon('upload', 13)} Cargar Estudio / Lab</button>
       <button class="btn small" data-action="new-vitals">${icon('activity', 13)} Signos Vitales</button>
@@ -5658,6 +5763,11 @@ function recordsView() {
   ) +
   `<div class="record-layout-full">
     ${p ? `
+      <div class="hcd-subtle-links">
+        <button type="button" class="text-link" data-action="clear-record-patient" title="Volver al listado de pacientes" style="color:#526058;font-weight:600">← Todos los pacientes</button>
+        <span aria-hidden="true">·</span>
+        <button type="button" class="text-link" data-action="export-complete-hce" data-id="${p.id}" title="Descargar copia completa de la Historia Clínica conforme Ley 26.529" style="color:#526058;font-weight:500">${icon('download', 12)} Exportar HCE (Ley 26.529)</button>
+      </div>
       <!-- Ficha de Paciente Activo + Selector Desplegable con Buscador -->
       <section class="panel" style="margin-bottom:14px">
         <div class="panel-header" style="padding:14px 18px;flex-wrap:wrap;gap:12px">
@@ -5707,36 +5817,51 @@ function recordsView() {
         <div style="padding:0 18px 10px">
           ${medicalHistoryCard(p)}
         </div>
-        <!-- Tablero de Problemas Activos / Crónicos (CIE-10) + Copiloto Pre-Consulta -->
-        <div style="padding:0 18px 14px;display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap">
-          <div class="flex" style="gap:6px;flex-wrap:wrap;align-items:center">
-            <span class="tiny muted" style="font-weight:700">Problemas / CIE-10:</span>
-            ${problems.length ? problems.slice(0, 6).map(pr => `
-              <button type="button" class="badge ${S.omniProblem === pr ? 'green' : ''}" data-action="omni-filter-chip" data-filter="problem" data-value="${esc(pr)}" style="cursor:pointer;border:1px solid ${S.omniProblem === pr ? '#1b4c37' : '#d5e3d8'};background:${S.omniProblem === pr ? '#eaf4ec' : '#f8fbf9'};color:#18362b">${esc(pr)}</button>
-            `).join('') : '<span class="tiny muted">Sin problemas codificados aún</span>'}
-          </div>
+        ${(() => {
+          const patOrders = (S.data?.medicalOrders || []).filter(o => o.patientId === p.id);
+          if (!patOrders.length) return '';
+          const byTherapy = new Map();
+          for (const o of patOrders) {
+            const key = o.therapyType || o.resource || 'Terapia';
+            const prev = byTherapy.get(key) || { done: 0, total: Number(o.totalSessions || 1) };
+            if (o.status === 'ADMINISTERED') prev.done += 1;
+            prev.total = Math.max(prev.total, Number(o.totalSessions || 1), prev.done);
+            byTherapy.set(key, prev);
+          }
+          return `<div style="padding:0 18px 10px;display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+            <span class="tiny muted" style="font-weight:700">Sesiones / Terapias:</span>
+            ${Array.from(byTherapy.entries()).map(([k, v]) => {
+              const rem = Math.max(0, v.total - v.done);
+              return `<span class="badge ${rem === 0 ? 'green' : 'blue'}">${esc(k)}: ${v.done}/${v.total} realizadas · ${rem === 0 ? 'Completa' : `Faltan ${rem}`}</span>`;
+            }).join('')}
+          </div>`;
+        })()}
+        <!-- Copiloto Pre-Consulta -->
+        <div style="padding:0 18px 14px;display:flex;align-items:center;justify-content:flex-end;gap:10px;flex-wrap:wrap">
           <button type="button" class="btn small" data-action="ai-preconsult-summary" data-id="${p.id}" style="background:#f0fdf4;border-color:#bbf7d0;color:#1b4c37;font-weight:700">
             ${icon('spark', 13)} Resumen Pre-Consulta (IA)
           </button>
         </div>
       </section>
 
-      <!-- Barra Única de Secciones Clínicas (Sin duplicaciones) -->
-      <nav class="omni-top-tabs">
-        <button class="omni-tab-btn ${omniTab === 'evoluciones' ? 'active' : ''}" data-action="omni-tab" data-value="evoluciones">Evoluciones (${allPatientRecords.filter(isEvolutionRecord).length})</button>
-        <button class="omni-tab-btn ${omniTab === 'especialidad' ? 'active' : ''}" data-action="omni-tab" data-value="especialidad">${getClinicProfile().key === 'AESTHETIC_SURGERY' ? 'Estética & Quirófano' : getClinicProfile().key === 'NUTRITION' ? 'Antropometría & Plan' : getClinicProfile().key === 'INTEGRATIVE' ? 'Protocolo Integrativo' : 'Triaje & Signos Vitales'}</button>
-        <button class="omni-tab-btn ${omniTab === 'comparativa' ? 'active' : ''}" data-action="omni-tab" data-value="comparativa">Comparativa Paciente vs. Médico ${portalUploadsCount ? `(${portalUploadsCount})` : ''}</button>
-        <button class="omni-tab-btn ${omniTab === 'estudios' ? 'active' : ''}" data-action="omni-tab" data-value="estudios">Estudios e Imágenes</button>
-        <button class="omni-tab-btn ${omniTab === 'laboratorio' ? 'active' : ''}" data-action="omni-tab" data-value="laboratorio">Laboratorio</button>
-        <button class="omni-tab-btn ${omniTab === 'prescripciones' ? 'active' : ''}" data-action="omni-tab" data-value="prescripciones">Prescripciones (${prescriptions.length})</button>
-        <button class="omni-tab-btn ${omniTab === 'signos-vitales' ? 'active' : ''}" data-action="omni-tab" data-value="signos-vitales">Signos Vitales</button>
-        <button class="omni-tab-btn ${omniTab === 'documentos' ? 'active' : ''}" data-action="omni-tab" data-value="documentos">Documentos</button>
-        <button class="omni-tab-btn ${omniTab === 'consentimientos' ? 'active' : ''}" data-action="omni-tab" data-value="consentimientos">Consentimientos (${consents.length})</button>
-      </nav>
-
-      <!-- Contenedor Principal: Solo Filtros a la izquierda + Contenido a la derecha -->
+      <!-- Contenedor Principal: Secciones + Filtros en vertical a la izquierda + Contenido a la derecha -->
       <div class="omni-container">
         <aside class="omni-sidebar">
+          <div class="omni-filter-group">
+            <span class="omni-filter-title">Secciones Clínicas</span>
+            <nav class="omni-side-nav">
+              <button class="omni-side-nav-btn ${omniTab === 'evoluciones' ? 'active' : ''}" data-action="omni-tab" data-value="evoluciones"><span>Evoluciones</span><span>${allPatientRecords.filter(isEvolutionRecord).length}</span></button>
+              <button class="omni-side-nav-btn ${omniTab === 'especialidad' ? 'active' : ''}" data-action="omni-tab" data-value="especialidad"><span>${getClinicProfile().key === 'AESTHETIC_SURGERY' ? 'Estética & Quirófano' : getClinicProfile().key === 'NUTRITION' ? 'Antropometría & Plan' : getClinicProfile().key === 'INTEGRATIVE' ? 'Protocolo Integrativo' : 'Triaje & Signos'}</span></button>
+              <button class="omni-side-nav-btn ${omniTab === 'comparativa' ? 'active' : ''}" data-action="omni-tab" data-value="comparativa"><span>Comparativa</span><span>${portalUploadsCount}</span></button>
+              <button class="omni-side-nav-btn ${omniTab === 'estudios' ? 'active' : ''}" data-action="omni-tab" data-value="estudios"><span>Estudios e Imágenes</span></button>
+              <button class="omni-side-nav-btn ${omniTab === 'laboratorio' ? 'active' : ''}" data-action="omni-tab" data-value="laboratorio"><span>Laboratorio</span></button>
+              <button class="omni-side-nav-btn ${omniTab === 'prescripciones' ? 'active' : ''}" data-action="omni-tab" data-value="prescripciones"><span>Prescripciones</span><span>${prescriptions.length}</span></button>
+              <button class="omni-side-nav-btn ${omniTab === 'signos-vitales' ? 'active' : ''}" data-action="omni-tab" data-value="signos-vitales"><span>Signos Vitales</span></button>
+              <button class="omni-side-nav-btn ${omniTab === 'documentos' ? 'active' : ''}" data-action="omni-tab" data-value="documentos"><span>Documentos</span></button>
+              <button class="omni-side-nav-btn ${omniTab === 'consentimientos' ? 'active' : ''}" data-action="omni-tab" data-value="consentimientos"><span>Consentimientos</span><span>${consents.length}</span></button>
+            </nav>
+          </div>
+
           <div class="omni-filter-group">
             <span class="omni-filter-title">Filtros de Búsqueda</span>
             <div class="omni-search-box">
@@ -5756,18 +5881,6 @@ function recordsView() {
               <input type="date" class="omni-date-input" value="${esc(S.omniToDate || '')}" data-action="omni-to">
             </div>
           </div>
-
-            ${problems.length ? `
-              <div class="omni-filter-group">
-                <span class="omni-filter-title">Problema / Diagnóstico</span>
-                ${problems.map(prob => `
-                  <button class="omni-filter-chip ${S.omniProblem === prob ? 'active' : ''}" data-action="omni-filter-chip" data-filter="problem" data-value="${esc(prob)}">
-                    ${esc(prob)}
-                  </button>
-                `).join('')}
-                ${S.omniProblem ? `<button class="text-link tiny" style="margin-top:4px" data-action="omni-filter-chip" data-filter="problem" data-value="">(Limpiar problema)</button>` : ''}
-              </div>
-            ` : ''}
 
             ${specialties.length ? `
               <div class="omni-filter-group">
@@ -6009,7 +6122,7 @@ function inventoryView() {
   }).filter(x => x && x.daysLeft <= 120).sort((a, b) => a.daysLeft - b.daysLeft);
 
   return heading('Inventario e insumos', 'Control y gestión en tiempo real de insumos, lotes, materiales descartables, instrumental y fármacos.',
-    btn('Crear Lote', 'new-inventory-lot', 'box') + btn('Nuevo Insumo', 'new-inventory', 'plus', 'primary')
+    btn('Cargar por Foto / Doc (IA)', 'open-inventory-ai-import', 'spark') + btn('Crear Lote', 'new-inventory-lot', 'box') + btn('Nuevo Insumo', 'new-inventory', 'plus', 'primary')
   ) +
   `<div class="stats" style="grid-template-columns:repeat(4,minmax(0,1fr))">
     ${stat('Insumos registrados', inv.length, 'box', 'Catálogo de insumos')}
@@ -6202,8 +6315,9 @@ function billingView() {
   const arcaInteg = (S.data?.integrations || []).find(i => i.id === 'arca');
   const arcaConnected = Boolean(arcaInteg && arcaInteg.status === 'CONNECTED');
 
-  return heading('Cobros, Facturación y Presupuestos', 'Control categorizado de ingresos (señas, pagos totales, cuotas), egresos operativos, facturación ARCA y presupuestos clínicos con IA.',
-    btn('Programa / Presupuesto IA', 'new-quote', 'spark') +
+  return heading('Facturación y Presupuestos', 'Control categorizado de ingresos (señas, pagos totales, cuotas), egresos operativos, facturación ARCA y presupuestos clínicos personalizados con IA.',
+    btn('Presupuesto Personalizado IA', 'new-quote', 'spark') +
+    btn('Cargar Factura por Foto (IA)', 'open-invoice-ai-import', 'upload') +
     btn('Registrar Egreso', 'new-expense', 'wallet') +
     btn('Emitir Factura ARCA', 'new-invoice', 'file') +
     btn('Registrar Ingreso / Seña', 'new-payment', 'plus', 'primary')
@@ -7908,7 +8022,10 @@ function printClinicalProtocolDocument(patientId) {
   const p = patientBy(patientId);
   if (!p) return toast('Paciente no encontrado.', true);
   const mh = p.medicalHistory || {};
-  const ip = mh.integrativePlan || {};
+  const savedIp = mh.integrativePlan || {};
+  const liveForm = document.querySelector(`form[data-form="specialty-integrative"][data-id="${patientId}"]`);
+  const liveData = liveForm ? Object.fromEntries(new FormData(liveForm)) : {};
+  const ip = { ...savedIp, ...Object.fromEntries(Object.entries(liveData).filter(([, v]) => String(v || '').trim() !== '')) };
   const doc = resolveDoctorForDoc(S.doctor || S.data?.doctors?.[0]?.id);
   const patientAge = p?.birthDate ? `${calcAge(p.birthDate)} años` : '—';
   const vitals = mh.vitals || {};
@@ -7999,13 +8116,13 @@ function printClinicalProtocolDocument(patientId) {
 
     <div class="sec-h">Protocolo de Sueroterapia por Fases</div>
     <div class="phase-bar">FASE 1 — INDUCCIÓN, TOLERANCIA Y ENERGÍA</div>
-    <ul>${linesToUl(ip.fase1)}</ul>
+    <ul>${linesToUl(ip.fase1) || '<li>Sin indicaciones cargadas para Fase 1.</li>'}</ul>
 
     <div class="phase-bar">FASE 2 — TEJIDO CONECTIVO Y MITOCONDRIA</div>
-    <ul>${linesToUl(ip.fase2)}</ul>
+    <ul>${linesToUl(ip.fase2) || '<li>Sin indicaciones cargadas para Fase 2.</li>'}</ul>
 
     <div class="phase-bar gold">FASE 3 — SISTEMA NERVIOSO AUTÓNOMO Y CONSOLIDACIÓN</div>
-    <ul>${linesToUl(ip.fase3)}</ul>
+    <ul>${linesToUl(ip.fase3) || '<li>Sin indicaciones cargadas para Fase 3.</li>'}</ul>
 
     <div class="sec-h">Instructivo de Enfermería & Secuencia de Jornada</div>
     <ul>${linesToUl(ip.instructivoEnfermeria)}</ul>
@@ -8621,16 +8738,14 @@ function quoteForm(patientId = null) {
 
   formDialog('quote', 'Nuevo Programa Clínico & Presupuesto', 'Seleccioná un paciente y personalizá el documento "Programa Signature" (podés redactar la memoria descriptiva con IA o editarla manualmente).',
     `<div class="form-field full" style="background:linear-gradient(135deg,#f0fdf4 0%,#eff6ff 100%);border:1px solid #bbf7d0;border-radius:10px;padding:12px 14px;margin-bottom:4px">
-      <div class="between" style="flex-wrap:wrap;gap:8px">
-        <div>
-          <strong style="font-size:13px;color:#14532d;display:flex;align-items:center;gap:6px">${icon('spark', 15)} Asistente IA · Generador de Programa Clínico Signature</strong>
-          <span class="tiny muted">Lee la Historia Clínica del paciente elegido y redacta automáticamente la memoria descriptiva, objetivos, fundamento y opciones de pago.</span>
-        </div>
-        <div class="flex" style="gap:6px;flex-wrap:wrap">
-          <button type="button" class="btn small primary" id="btn-ai-quote-memory" style="background:#0d6e66">${icon('spark', 12)} Redactar Memoria Descriptiva con IA</button>
-          <button type="button" class="btn small" id="btn-ai-signature-stage1">Preset Signature · Etapa 1</button>
-          <button type="button" class="btn small" id="btn-ai-signature-longevity">Longevidad & Detox</button>
-        </div>
+      <div style="margin-bottom:8px">
+        <strong style="font-size:13px;color:#14532d;display:flex;align-items:center;gap:6px">${icon('spark', 15)} Presupuesto Personalizado con IA (Voz o Texto)</strong>
+        <span class="tiny muted">Indicá qué tratamientos, sesiones y valores querés armar para este paciente (sin plantillas fijas). La IA lee su Historia Clínica y arma el presupuesto a medida.</span>
+      </div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+        <input type="text" id="quote-ai-prompt" placeholder="Ej: Armar presupuesto de 8 sueros Vitamina C + 10 cámaras hiperbáricas, total 650 USD en 2 cuotas..." style="flex:1;min-width:240px;font-size:12px;background:#fff" autocomplete="off">
+        <button type="button" class="btn small" id="btn-voice-quote-prompt" title="Dictar indicación por voz">🎙️ Dictar</button>
+        <button type="button" class="btn small primary" id="btn-ai-quote-memory" style="background:#0d6e66">${icon('spark', 12)} Generar con IA</button>
       </div>
     </div>` +
     `<div class="form-field full">
@@ -8835,54 +8950,78 @@ function quoteForm(patientId = null) {
       toast(`Preset "${preset === 'stage1' ? 'Signature · Etapa 1' : 'Longevidad & Detox'}" aplicado.`);
     };
 
-    $('#btn-ai-signature-stage1')?.addEventListener('click', () => setProgramPreset('stage1'));
-    $('#btn-ai-signature-longevity')?.addEventListener('click', () => setProgramPreset('longevity'));
+    $('#btn-voice-quote-prompt')?.addEventListener('click', () => {
+      startInlineVoiceDictation({
+        btnEl: $('#btn-voice-quote-prompt'),
+        idleLabel: '🎙️ Dictar',
+        onText: (txt) => {
+          const inp = $('#quote-ai-prompt');
+          if (inp) inp.value = (inp.value ? inp.value + ' ' : '') + txt;
+        }
+      });
+    });
+
     $('#btn-ai-quote-memory')?.addEventListener('click', async () => {
       const btnEl = $('#btn-ai-quote-memory');
       const patId = $('#field-patientId')?.value;
       if (!patId) {
-        toast('Seleccioná primero un paciente para redactar su Memoria Descriptiva con IA.', true);
+        toast('Seleccioná primero un paciente para armar su presupuesto personalizado con IA.', true);
         $('#quote-patient-search')?.focus();
         return;
       }
       const curPat = patientBy(patId);
       const curMh = curPat?.medicalHistory || {};
-      const patRecords = (S.data?.records || []).filter(r => r.patientId === curPat?.id).slice(0, 5);
+      const patRecords = (S.data?.records || []).filter(r => r.patientId === curPat?.id).slice(0, 6);
       const recSummary = patRecords.map(r => `${r.problem || r.title || ''}: ${r.content?.subjective || r.content?.assessment || r.content?.notes || ''}`).join(' | ');
-      if (btnEl) { btnEl.disabled = true; btnEl.textContent = 'Redactando con IA...'; }
+      const doctorPrompt = ($('#quote-ai-prompt')?.value || '').trim();
+      if (btnEl) { btnEl.disabled = true; btnEl.textContent = 'Generando con IA...'; }
       try {
-        const pk = $('#field-lsfProgram')?.value || 'SIGNATURE';
-        const pr = LSF_PROGRAMS[pk] || LSF_PROGRAMS.SIGNATURE;
-        const s = $('#field-sueros')?.value || pr.s;
-        const c = $('#field-camaras')?.value || pr.c;
-        const l = $('#field-luz')?.value || pr.l;
         const gen = $('#field-gender')?.value || 'femenino';
         const prompt = `Sos la asistente de presupuestos del Laboratorio de Salud Funcional (Dra. Maria Jose Mattioli, Metodo LSF Healthspan).
-Programa: ${pr.label} (${s} sueros, ${c} camaras 1.45 ATA, ${l} fotobiomodulaciones). Genero: ${gen}.
-Paciente: ${nameOf(curPat)} (DNI ${curPat?.dni || '—'}). Antecedentes: ${curMh.pathological || 'sin datos'}. Medicacion: ${curMh.medications || 'sin datos'}. Alergias: ${curMh.allergies || 'ninguna'}. Registros recientes: ${recSummary || 'primera consulta'}.
-REGLAS ESTRICTAS: Primera persona singular (yo), "Maria Jose Mattioli" SIN acentos. NUNCA menciones precios por terapia, formulas, activos, ANMAT ni traumas/abuso/conflictos familiares (suaviza a "estres sostenido" e indicalo en "suavizado").
-Devuelve SOLO un JSON valido con: motivoConsulta, diagnosticos, medicacionActual, estudiosResumen, objetivoPrincipal, rationale, objectives (array de 5 a 7 strings cortos en positivo), schedulePlan, suavizado.`;
+Indicación personalizada de la doctora (prioridad máxima): "${doctorPrompt || 'Elaborar presupuesto personalizado según la historia clínica del paciente, sin plantillas genéricas.'}".
+Género: ${gen}.
+Paciente: ${nameOf(curPat)} (DNI ${curPat?.dni || '—'}). Antecedentes: ${curMh.pathological || 'sin datos'}. Medicación: ${curMh.medications || 'sin datos'}. Alergias: ${curMh.allergies || 'ninguna'}. Registros recientes: ${recSummary || 'primera consulta'}.
+REGLAS ESTRICTAS: Primera persona singular (yo), "Maria Jose Mattioli" SIN acentos. NUNCA menciones fórmulas, activos secretos, ANMAT ni traumas/abuso/conflictos familiares (suavizá a "estrés sostenido").
+Devuelve SOLO un JSON válido con: title, stageSubtitle, currency ("USD" o "ARS"), items (array de objetos { description, quantity, unitPrice } según lo pedido por la doctora), motivoConsulta, diagnosticos, medicacionActual, estudiosResumen, objetivoPrincipal, clinicalContext, rationale, objectives (array de 4 a 6 strings positivos), schedulePlan.`;
         const res = await api('/api/copilot', 'POST', { text: prompt });
         const raw = String(res?.answer || '');
         const jsonMatch = raw.match(/\{[\s\S]*\}/);
         if (jsonMatch) {
           const parsed = JSON.parse(jsonMatch[0]);
+          if (parsed.title && $('#field-title')) $('#field-title').value = parsed.title;
+          if (parsed.stageSubtitle && $('#field-stageSubtitle')) $('#field-stageSubtitle').value = parsed.stageSubtitle;
+          if (parsed.currency && $('#field-currency') && ['USD', 'ARS'].includes(String(parsed.currency).toUpperCase())) {
+            $('#field-currency').value = String(parsed.currency).toUpperCase();
+          }
+          if (Array.isArray(parsed.items) && parsed.items.length && container) {
+            container.innerHTML = parsed.items.map((it, idx) => `
+              <div class="quote-item-row" data-idx="${idx}">
+                <input type="text" class="quote-desc" value="${esc(it.description || 'Tratamiento')}" placeholder="Terapia o concepto" required>
+                <input type="number" class="quote-qty" value="${Number(it.quantity || 1)}" min="1" step="1" placeholder="Sesiones" required style="width:70px">
+                <input type="number" class="quote-price" value="${Number(it.unitPrice || 0)}" min="0" step="1" placeholder="Precio Unit" required style="width:110px">
+                <span class="quote-subtotal" style="font-weight:700;font-size:12px;color:#1b4c37">$${(Number(it.quantity || 1) * Number(it.unitPrice || 0)).toLocaleString('es-AR')}</span>
+                <button type="button" class="icon-btn remove-quote-item" style="color:#b91c1c">${icon('close', 14)}</button>
+              </div>
+            `).join('');
+            updateSubtotals();
+          }
           if (parsed.motivoConsulta && $('#field-motivoConsulta')) $('#field-motivoConsulta').value = parsed.motivoConsulta;
           if (parsed.diagnosticos && $('#field-diagnosticos')) $('#field-diagnosticos').value = parsed.diagnosticos;
           if (parsed.medicacionActual && $('#field-medicacionActual')) $('#field-medicacionActual').value = parsed.medicacionActual;
           if (parsed.estudiosResumen && $('#field-estudiosResumen')) $('#field-estudiosResumen').value = parsed.estudiosResumen;
           if (parsed.objetivoPrincipal && $('#field-objetivoPrincipal')) $('#field-objetivoPrincipal').value = parsed.objetivoPrincipal;
+          if (parsed.clinicalContext && $('#field-clinicalContext')) $('#field-clinicalContext').value = parsed.clinicalContext;
           if (parsed.rationale && $('#field-rationale')) $('#field-rationale').value = parsed.rationale;
           if (Array.isArray(parsed.objectives) && $('#field-objectivesText')) $('#field-objectivesText').value = parsed.objectives.join('\n');
           if (parsed.schedulePlan && $('#field-schedulePlan')) $('#field-schedulePlan').value = parsed.schedulePlan;
-          toast('Memoria descriptiva redactada por la IA clínica.');
+          toast('Presupuesto personalizado generado por la IA.');
         } else {
-          setProgramPreset('stage1');
+          toast('No se pudo interpretar la respuesta JSON de la IA. Verificá tu conexión de IA en Integraciones.', true);
         }
-      } catch {
-        setProgramPreset('stage1');
+      } catch (err) {
+        toast(err.message || 'Error generando presupuesto con IA.', true);
       } finally {
-        if (btnEl) { btnEl.disabled = false; btnEl.innerHTML = `${icon('spark', 12)} Redactar Memoria Descriptiva con IA`; }
+        if (btnEl) { btnEl.disabled = false; btnEl.innerHTML = `${icon('spark', 12)} Generar con IA`; }
       }
     });
   }, 50);
@@ -9011,12 +9150,9 @@ function getAmbulatoryResources() {
   const custom = S.data?.settings?.ambulatoryResources;
   if (Array.isArray(custom) && custom.length) return custom;
   return [
-    { id: 'sill-1', name: 'Sillón 1', type: 'SUEROTERAPIA', label: 'Sueroterapia / Infusión' },
-    { id: 'sill-2', name: 'Sillón 2', type: 'SUEROTERAPIA', label: 'Sueroterapia / Infusión' },
-    { id: 'sill-3', name: 'Sillón 3', type: 'SUEROTERAPIA', label: 'Sueroterapia / Infusión' },
-    { id: 'sill-4', name: 'Sillón 4', type: 'SUEROTERAPIA', label: 'Sueroterapia / Infusión' },
-    { id: 'cam-1', name: 'Cámara Hiperbárica 1', type: 'CAMARA_HIPERBARICA', label: 'Medicina Hiperbárica' },
-    { id: 'luz-1', name: 'Cabina Fotobiomodulación', type: 'FOTOBIOMODULACION', label: 'Terapia de Luz / LED' }
+    { id: 'srv-suero', name: 'Sueroterapia IV', type: 'SUEROTERAPIA', label: 'Turnos y sesiones de infusión endovenosa' },
+    { id: 'srv-camara', name: 'Cámara Hiperbárica', type: 'CAMARA_HIPERBARICA', label: 'Turnos de oxigenación hiperbárica' },
+    { id: 'srv-luz', name: 'Fotobiomodulación', type: 'FOTOBIOMODULACION', label: 'Turnos de terapia de luz / LED' }
   ];
 }
 
@@ -9121,8 +9257,8 @@ function hospitalDayView() {
   const administeredToday = orders.filter(o => o.status === 'ADMINISTERED' && o.administeredAt && o.administeredAt.startsWith(dateKey()));
 
   const resourceCards = defaultResources.map(res => {
-    const activeOrder = inProgressOrders.find(o => o.resource === res.name) || pendingOrders.find(o => o.resource === res.name);
-    return { ...res, order: activeOrder };
+    const activeOrders = [...inProgressOrders, ...pendingOrders].filter(o => o.resource === res.name || o.therapyType === res.type);
+    return { ...res, orders: activeOrders, order: activeOrders[0] || null };
   });
 
   const filteredOrders = orders.filter(o => {
@@ -9136,30 +9272,30 @@ function hospitalDayView() {
   });
 
   return heading('Terapias Ambulatorias',
-    'Gestión configurable de sillones de sueroterapia, cámara hiperbárica y fotobiomodulación con control de pagos, firma digital de consentimientos y descuento automático de insumos.',
+    'Turnos y seguimiento de sesiones por servicio terapéutico con registro automático en la historia clínica del paciente y descuento de insumos.',
     `<div class="flex" style="gap:8px;flex-wrap:wrap">
       <button class="btn" data-action="new-therapy-consent">${icon('shield', 14)} Firmar Consentimiento Digital</button>
-      <button class="btn" data-action="config-ambulatory-resources">${icon('settings', 14)} Configurar Sillones / Boxes</button>
-      <button class="btn primary" data-action="new-hospital-day-order">${icon('plus', 14)} Nueva Indicación por Sesión</button>
+      <button class="btn" data-action="config-ambulatory-resources">${icon('settings', 14)} Configurar Servicios</button>
+      <button class="btn primary" data-action="new-hospital-day-order">${icon('plus', 14)} Nuevo Turno / Sesión</button>
     </div>`
   ) + `
   <div class="stats" style="grid-template-columns:repeat(4,minmax(0,1fr))">
-    ${stat('Sillones / Boxes Ocupados', `${inProgressOrders.length} / ${defaultResources.length}`, 'activity', `${inProgressOrders.length} pacientes en sesión activa`, inProgressOrders.length > 0)}
-    ${stat('Sesiones en Espera', pendingOrders.length, 'clock', `${pendingOrders.length} pacientes programados`, pendingOrders.length > 0)}
-    ${stat('Sesiones Finalizadas Hoy', administeredToday.length, 'checkcircle', 'Stock descontado automáticamente')}
+    ${stat('Sesiones en Curso', inProgressOrders.length, 'activity', `${inProgressOrders.length} paciente(s) en tratamiento`, inProgressOrders.length > 0)}
+    ${stat('Turnos en Espera', pendingOrders.length, 'clock', `${pendingOrders.length} sesiones programadas`, pendingOrders.length > 0)}
+    ${stat('Sesiones Finalizadas Hoy', administeredToday.length, 'checkcircle', 'Registradas en ficha del paciente')}
     ${stat('Insumos de Suero en Stock', inventory.filter(i => /suer|ampolla|vitamina|zinc|taurina|selenio/i.test(i.name)).length, 'box', 'Fármacos y descartables activos')}
   </div>
 
   <section class="panel" style="margin-bottom:24px">
     <div class="panel-header">
       <div>
-        <h2>Mapa de Ocupación en Tiempo Real</h2>
-        <p class="panel-sub">Estado vivo de sillones de infusión, cámara hiperbárica y cabina de fotobiomodulación.</p>
+        <h2>Turnos y Sesiones por Servicio</h2>
+        <p class="panel-sub">Cada turno registra el avance de sesiones realizadas y faltantes dentro de la ficha del paciente.</p>
       </div>
       <div class="flex" style="gap:10px">
-        <span class="badge green"><i class="dot"></i> Disponible</span>
-        <span class="badge blue"><i class="dot"></i> En Sesión / Infusión</span>
-        <span class="badge amber"><i class="dot"></i> Esperando Paciente</span>
+        <span class="badge green"><i class="dot"></i> Sin turnos pendientes</span>
+        <span class="badge blue"><i class="dot"></i> En Sesión</span>
+        <span class="badge amber"><i class="dot"></i> Turno Programado</span>
       </div>
     </div>
     <div class="panel-body">
@@ -9208,7 +9344,7 @@ function hospitalDayView() {
               <div class="flex" style="gap:8px">
                 ${isPend ? `
                   <button class="btn primary small wide" data-action="hd-checkin" data-id="${ord.id}" style="background:#15803d">
-                    ${icon('check', 13)} Paciente Llegó / Ocupar Sillón
+                    ${icon('check', 13)} Iniciar Sesión (${rc.orders?.length || 1} turno/s)
                   </button>
                 ` : `
                   <button class="btn primary small wide" data-action="hd-finish" data-id="${ord.id}" style="background:#1b4c37">
@@ -9216,9 +9352,10 @@ function hospitalDayView() {
                   </button>
                 `}
               </div>
+              ${(rc.orders && rc.orders.length > 1) ? `<div class="tiny muted" style="margin-top:8px">+ ${rc.orders.length - 1} turno(s) más en espera para este servicio.</div>` : ''}
             ` : `
-              <div style="padding:20px 10px;text-align:center;color:#64748b;font-size:12px">
-                Sillón libre y sanitizado listo para asignar.
+              <div style="padding:20px 10px;text-align:center;color:#526058;font-size:12px">
+                Sin turnos en curso para este servicio.
               </div>
               <button class="btn small wide" data-action="new-hospital-day-order" data-resource="${esc(rc.name)}" style="border-style:dashed;color:#1b4c37">
                 ${icon('plus', 12)} Asignar Paciente / Terapia
@@ -10418,6 +10555,258 @@ function nowTimeLabel() {
   return new Date().toLocaleTimeString('es-AR', { hour: '2-digit', minute: '2-digit' });
 }
 
+function fileToBase64(file) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      const res = String(reader.result || '');
+      const idx = res.indexOf(',');
+      resolve({ base64: idx >= 0 ? res.slice(idx + 1) : res, dataUrl: res });
+    };
+    reader.onerror = reject;
+    reader.readAsDataURL(file);
+  });
+}
+
+function openInventoryAiImportDialog() {
+  showModal(
+    'Cargar Insumos por Foto o Documento (IA)',
+    'Subí una foto de la planilla semanal de stock/ampollas o un archivo de texto/CSV. La IA reconoce los ítems y actualiza el inventario.',
+    `<div class="stack" style="gap:12px">
+      <div class="form-grid">
+        <div class="form-field">
+          <label>Modo de Operación *</label>
+          <select id="inv-ai-mode" class="field-input">
+            <option value="deduct">Descontar del stock (Planilla semanal / consumo)</option>
+            <option value="add">Sumar al stock / Crear insumos (Remito o compra)</option>
+          </select>
+        </div>
+        <div class="form-field">
+          <label>Foto o Archivo (.jpg, .png, .txt, .csv) *</label>
+          <input type="file" id="inv-ai-file" accept="image/*,.txt,.csv,.md" class="field-input">
+        </div>
+      </div>
+      <div id="inv-ai-preview"></div>
+      <div class="dialog-actions">
+        ${btn('Cancelar', 'close-modal', '', '', 'type="button"')}
+        <button type="button" class="btn primary" id="inv-ai-analyze-btn">${icon('spark', 14)} Analizar con IA</button>
+      </div>
+    </div>`,
+    '', 'wide'
+  );
+
+  setTimeout(() => {
+    let extractedRows = [];
+    $('#inv-ai-analyze-btn')?.addEventListener('click', async () => {
+      const file = $('#inv-ai-file')?.files?.[0];
+      if (!file) return toast('Seleccioná una foto o archivo primero.', true);
+      const btnEl = $('#inv-ai-analyze-btn');
+      btnEl.disabled = true;
+      btnEl.textContent = 'Analizando con IA...';
+      try {
+        const isImage = file.type.startsWith('image/');
+        const payload = {
+          prompt: `Extraé todos los insumos/ampollas/productos con cantidad numérica escrita > 0 (o todos si es remito).
+Si es una planilla semanal con columnas Lun..Vie/Total y números manuscritos, sumá o tomá el total consumido de cada fila con número.
+Devolvé SOLO un JSON array de objetos con: {"name": "...", "brand": "...", "quantity": 3, "unit": "ampollas", "category": "Medicamentos"}.`
+        };
+        if (isImage) {
+          const { base64 } = await fileToBase64(file);
+          payload.imageBase64 = base64;
+          payload.mimeType = file.type || 'image/jpeg';
+        } else {
+          payload.textContent = await file.text();
+        }
+        const res = await api('/api/copilot/vision', 'POST', payload);
+        const match = String(res?.answer || '').match(/\[[\s\S]*\]/);
+        if (!match) throw Error('La IA no devolvió una lista JSON válida de insumos.');
+        extractedRows = JSON.parse(match[0]).filter(r => r && r.name && Number(r.quantity) > 0);
+        if (!extractedRows.length) throw Error('No se detectaron ítems con cantidades mayores a 0.');
+
+        const mode = $('#inv-ai-mode')?.value || 'deduct';
+        $('#inv-ai-preview').innerHTML = `
+          <div style="border:1px solid #cce3d2;background:#f8fbf9;border-radius:10px;padding:12px">
+            <div class="between" style="margin-bottom:8px">
+              <strong style="color:#1b4c37;font-size:13px">${extractedRows.length} insumo(s) detectados (${mode === 'deduct' ? 'Descontar stock' : 'Sumar / Crear'})</strong>
+              <button type="button" class="btn small primary" id="inv-ai-apply-btn">${icon('check', 13)} Confirmar y Aplicar al Stock</button>
+            </div>
+            <div class="table-wrap" style="max-height:240px"><table>
+              <thead><tr><th>Insumo</th><th>Marca</th><th>Cantidad</th><th>Unidad</th></tr></thead>
+              <tbody>
+                ${extractedRows.map((it, idx) => `<tr>
+                  <td><input type="text" class="field-input inv-ext-name" data-idx="${idx}" value="${esc(it.name)}" style="padding:4px 6px;font-size:12px"></td>
+                  <td><input type="text" class="field-input inv-ext-brand" data-idx="${idx}" value="${esc(it.brand || '')}" style="padding:4px 6px;font-size:12px;width:120px"></td>
+                  <td><input type="number" class="field-input inv-ext-qty" data-idx="${idx}" value="${Number(it.quantity || 1)}" min="1" style="padding:4px 6px;font-size:12px;width:70px"></td>
+                  <td class="tiny muted">${esc(it.unit || 'un')}</td>
+                </tr>`).join('')}
+              </tbody>
+            </table></div>
+          </div>`;
+
+        $('#inv-ai-apply-btn')?.addEventListener('click', async () => {
+          const applyBtn = $('#inv-ai-apply-btn');
+          applyBtn.disabled = true;
+          applyBtn.textContent = 'Aplicando...';
+          try {
+            const curInv = S.data?.inventory || [];
+            const curMode = $('#inv-ai-mode')?.value || 'deduct';
+            const rowsToApply = Array.from(document.querySelectorAll('.inv-ext-name')).map((el, i) => ({
+              name: el.value.trim(),
+              brand: document.querySelectorAll('.inv-ext-brand')[i]?.value.trim() || '',
+              quantity: Number(document.querySelectorAll('.inv-ext-qty')[i]?.value || 0),
+              unit: extractedRows[i]?.unit || 'unidades',
+              category: extractedRows[i]?.category || 'Medicamentos'
+            })).filter(r => r.name && r.quantity > 0);
+
+            for (const row of rowsToApply) {
+              const existing = curInv.find(inv => inv.name.toLowerCase().includes(row.name.toLowerCase()) || row.name.toLowerCase().includes(inv.name.toLowerCase()));
+              if (existing) {
+                const nextQty = curMode === 'deduct'
+                  ? Math.max(0, Number(existing.quantity || 0) - row.quantity)
+                  : Number(existing.quantity || 0) + row.quantity;
+                await api(`/api/inventory/${existing.id}`, 'PATCH', {
+                  quantity: nextQty,
+                  notes: row.brand ? `Marca: ${row.brand}` : (existing.notes || '')
+                });
+              } else if (curMode === 'add') {
+                await api('/api/inventory', 'POST', {
+                  name: row.name,
+                  category: row.category,
+                  unit: row.unit,
+                  quantity: row.quantity,
+                  minQuantity: 2,
+                  notes: row.brand ? `Marca: ${row.brand}` : 'Cargado por IA'
+                });
+              }
+            }
+            await refresh();
+            closeModal();
+            contentOnly();
+            toast(`Inventario actualizado con ${rowsToApply.length} insumo(s) reconocidos por IA.`);
+          } catch (err) {
+            toast(err.message || 'Error aplicando cambios al inventario.', true);
+          } finally {
+            applyBtn.disabled = false;
+          }
+        });
+      } catch (err) {
+        toast(err.message || 'Error analizando el archivo.', true);
+      } finally {
+        btnEl.disabled = false;
+        btnEl.innerHTML = `${icon('spark', 14)} Analizar con IA`;
+      }
+    });
+  }, 40);
+}
+
+function openInvoiceAiImportDialog() {
+  showModal(
+    'Cargar Factura por Foto (IA)',
+    'Subí la foto de una factura o comprobante. La IA extrae los datos para guardarla directamente en el sistema.',
+    `<div class="stack" style="gap:12px">
+      <div class="form-field">
+        <label>Foto de la Factura / Comprobante (.jpg, .png) *</label>
+        <input type="file" id="inv-ocr-file" accept="image/*" class="field-input">
+      </div>
+      <div id="inv-ocr-preview"></div>
+      <div class="dialog-actions">
+        ${btn('Cancelar', 'close-modal', '', '', 'type="button"')}
+        <button type="button" class="btn primary" id="inv-ocr-analyze-btn">${icon('spark', 14)} Leer Factura con IA</button>
+      </div>
+    </div>`,
+    '', 'wide'
+  );
+
+  setTimeout(() => {
+    $('#inv-ocr-analyze-btn')?.addEventListener('click', async () => {
+      const file = $('#inv-ocr-file')?.files?.[0];
+      if (!file) return toast('Seleccioná una imagen de factura primero.', true);
+      const btnEl = $('#inv-ocr-analyze-btn');
+      btnEl.disabled = true;
+      btnEl.textContent = 'Leyendo factura...';
+      try {
+        const { base64 } = await fileToBase64(file);
+        const res = await api('/api/copilot/vision', 'POST', {
+          imageBase64: base64,
+          mimeType: file.type || 'image/jpeg',
+          prompt: `Extraé los datos de esta factura médica/comprobante. Devolvé SOLO JSON con:
+{"patientName": "...", "dni": "...", "concept": "...", "amount": 50000, "invoiceType": "C", "invoiceNumber": "00001-00000001", "cae": "..."}.`
+        });
+        const match = String(res?.answer || '').match(/\{[\s\S]*\}/);
+        if (!match) throw Error('La IA no pudo leer los campos de la factura.');
+        const parsed = JSON.parse(match[0]);
+        const matchedPat = (S.data?.patients || []).find(p =>
+          (parsed.dni && p.dni && String(p.dni).includes(String(parsed.dni).replace(/\D/g, ''))) ||
+          (parsed.patientName && nameOf(p).toLowerCase().includes(String(parsed.patientName).toLowerCase().split(' ')[0]))
+        );
+
+        $('#inv-ocr-preview').innerHTML = `
+          <form id="inv-ocr-save-form" style="border:1px solid #cce3d2;background:#f8fbf9;border-radius:10px;padding:12px">
+            <div class="form-grid">
+              ${selectField('Paciente *', 'patientId', (S.data?.patients || []).map(p => [p.id, `${nameOf(p)} (DNI ${p.dni || '—'})`]), matchedPat?.id || (S.data?.patients?.[0]?.id || ''))}
+              ${selectField('Tipo de Factura', 'invoiceType', [['C', 'Factura C'], ['B', 'Factura B'], ['A', 'Factura A']], ['A', 'B', 'C'].includes(parsed.invoiceType) ? parsed.invoiceType : 'C')}
+              ${field('Concepto *', 'concept', 'text', parsed.concept || 'Consulta / Tratamiento médico', 'required', true)}
+              ${field('Importe Total *', 'amount', 'number', String(parsed.amount || 0), 'required min="1" step="0.01"')}
+              ${field('Número de Comprobante', 'invoiceNumber', 'text', parsed.invoiceNumber || '', 'placeholder="00001-00000001"')}
+              ${field('CAE (si figura)', 'cae', 'text', parsed.cae || '', 'placeholder="Opcional"')}
+            </div>
+            <div style="margin-top:10px;display:flex;justify-content:flex-end">
+              <button type="submit" class="btn primary">${icon('check', 14)} Guardar Factura en el Sistema</button>
+            </div>
+          </form>`;
+
+        $('#inv-ocr-save-form')?.addEventListener('submit', async (ev) => {
+          ev.preventDefault();
+          const b = Object.fromEntries(new FormData(ev.target));
+          const amountCents = Math.round(Number(b.amount) * 100);
+          const wsId = getActiveWorkspaceId();
+          const pat = patientBy(b.patientId);
+          const newInv = {
+            id: 'inv-' + makeId().slice(0, 8),
+            workspace_id: wsId,
+            patient_id: b.patientId,
+            concept: b.concept,
+            amount_cents: amountCents,
+            invoice_type: b.invoiceType || 'C',
+            invoice_number: b.invoiceNumber || `00001-${String((S.data?.invoices?.length || 0) + 1).padStart(8, '0')}`,
+            doc_type: '96',
+            doc_number: pat?.dni || '',
+            cae: b.cae || 'CARGA-MANUAL-IA',
+            cae_expiration: new Date(Date.now() + 10 * 86400000).toISOString(),
+            qr_url: '',
+            status: 'ISSUED',
+            created_at: new Date().toISOString()
+          };
+          const sRes = await fetch(`${SUPABASE_CONFIG.url}/rest/v1/invoices`, {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              'apikey': SUPABASE_CONFIG.anonKey,
+              'Authorization': `Bearer ${localStorage.getItem('supabase_token') || S.session?.token || SUPABASE_CONFIG.anonKey}`,
+              'Prefer': 'return=representation'
+            },
+            body: JSON.stringify(newInv)
+          });
+          if (!sRes.ok) {
+            const eData = await sRes.json().catch(() => ({}));
+            return toast(eData.message || 'Error guardando la factura.', true);
+          }
+          await refresh();
+          closeModal();
+          S.billingTab = 'invoices';
+          contentOnly();
+          toast('Factura cargada desde foto y guardada correctamente.');
+        });
+      } catch (err) {
+        toast(err.message || 'Error leyendo la factura.', true);
+      } finally {
+        btnEl.disabled = false;
+        btnEl.innerHTML = `${icon('spark', 14)} Leer Factura con IA`;
+      }
+    });
+  }, 40);
+}
+
 function assistantDialog() {
   if (!S.chat.length) {
     S.chat = [{
@@ -10433,7 +10822,10 @@ function assistantDialog() {
     `<div class="assistant-shell">
       <div class="chat-status-bar">
         <span class="chat-status-pill"><span class="ai-mini-orb" aria-hidden="true"></span> Inteligencia Operativa</span>
-        <span class="chat-kbd">Mantener Espacio · Voz</span>
+        <div class="flex" style="gap:6px">
+          <button type="button" class="btn small" id="btn-chat-upload-kb" title="Cargar documentos, imágenes o memoria de chats de Claude (.json/.txt/.md)">${icon('upload', 12)} Memoria / Docs (${(S.data?.settings?.aiKnowledgeBase || []).length})</button>
+          <span class="chat-kbd">Mantener Espacio · Voz</span>
+        </div>
       </div>
       <div class="chat-messages" id="chat-messages">${chatHtml()}</div>
       <div class="suggestions">
@@ -10453,6 +10845,64 @@ function assistantDialog() {
   );
   const box = $('#chat-messages');
   if (box) box.scrollTop = box.scrollHeight;
+  setTimeout(() => {
+    $('#btn-chat-upload-kb')?.addEventListener('click', () => {
+      const picker = document.createElement('input');
+      picker.type = 'file';
+      picker.multiple = true;
+      picker.accept = 'image/*,.txt,.md,.json,.csv';
+      picker.onchange = async () => {
+        const files = Array.from(picker.files || []);
+        if (!files.length) return;
+        const existingKb = Array.isArray(S.data?.settings?.aiKnowledgeBase) ? [...S.data.settings.aiKnowledgeBase] : [];
+        let added = 0;
+        for (const f of files) {
+          if (f.type.startsWith('image/')) {
+            const { base64 } = await fileToBase64(f);
+            S.chat.push({ role: 'user', time: nowTimeLabel(), text: `[Imagen adjunta: ${f.name}]` });
+            try {
+              const vRes = await api('/api/copilot/vision', 'POST', {
+                imageBase64: base64,
+                mimeType: f.type || 'image/jpeg',
+                prompt: 'Analizá esta imagen médica/clínica u operativa en español y resumí los hallazgos clave para la doctora.'
+              });
+              S.chat.push({ role: 'assistant', time: nowTimeLabel(), text: vRes.answer || 'Imagen analizada.' });
+            } catch (err) {
+              S.chat.push({ role: 'assistant', time: nowTimeLabel(), text: err.message || 'No se pudo analizar la imagen.' });
+            }
+          } else {
+            const rawTxt = await f.text();
+            if (f.name.endsWith('.json')) {
+              try {
+                const parsed = JSON.parse(rawTxt);
+                const convs = Array.isArray(parsed) ? parsed : (Array.isArray(parsed?.conversations) ? parsed.conversations : []);
+                if (convs.length) {
+                  for (const c of convs.slice(0, 200)) {
+                    const msgs = Array.isArray(c.chat_messages) ? c.chat_messages : (Array.isArray(c.messages) ? c.messages : []);
+                    const snippet = msgs.map(m => `${m.sender || m.role || ''}: ${m.text || m.content || ''}`).join(' | ').slice(0, 1400);
+                    if (snippet) {
+                      existingKb.unshift({ id: makeId().slice(0, 8), title: c.name || c.title || f.name, summary: snippet, createdAt: new Date().toISOString() });
+                      added++;
+                    }
+                  }
+                  continue;
+                }
+              } catch {}
+            }
+            existingKb.unshift({ id: makeId().slice(0, 8), title: f.name, summary: rawTxt.slice(0, 4000), createdAt: new Date().toISOString() });
+            added++;
+          }
+        }
+        if (added > 0) {
+          await api('/api/settings', 'PATCH', { aiKnowledgeBase: existingKb.slice(0, 220) });
+          await refresh();
+          S.chat.push({ role: 'assistant', time: nowTimeLabel(), text: `✓ Se incorporaron ${added} documento(s) / conversaciones a tu Memoria Clínica IA. Ya los uso como contexto y modalidad de trabajo en tus consultas.` });
+        }
+        assistantDialog();
+      };
+      picker.click();
+    });
+  }, 40);
 }
 
 function chatHtml() {
@@ -11632,6 +12082,12 @@ document.addEventListener('click', async e => {
       }
       case 'new-quote':
         quoteForm(el.dataset.patientId || null);
+        break;
+      case 'open-inventory-ai-import':
+        openInventoryAiImportDialog();
+        break;
+      case 'open-invoice-ai-import':
+        openInvoiceAiImportDialog();
         break;
       case 'print-quote':
         printQuoteDocument(id);
