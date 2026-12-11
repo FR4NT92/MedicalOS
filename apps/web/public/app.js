@@ -1487,6 +1487,16 @@ async function supabaseApi(path, method = 'GET', body = null, headers = {}) {
     return { ...newConsent, patientId: newConsent.patient_id, signedAt: newConsent.signed_at };
   }
 
+  const consentDelMatch = path.match(/^\/api\/consents\/([^/]+)$/);
+  if (consentDelMatch && method === 'DELETE') {
+    const res = await fetch(`${SUPABASE_CONFIG.url}/rest/v1/consents?id=eq.${encodeURIComponent(consentDelMatch[1])}&workspace_id=eq.${encodeURIComponent(currentWorkspaceId)}`, {
+      method: 'DELETE',
+      headers: authHeaders
+    });
+    if (!res.ok) throw Error('No se pudo eliminar el consentimiento.');
+    return { ok: true };
+  }
+
   if (path === '/api/settings' && method === 'PATCH') {
     const curRes = await fetch(`${SUPABASE_CONFIG.url}/rest/v1/settings?workspace_id=eq.${currentWorkspaceId}`, { headers: authHeaders });
     const curRow = (await curRes.json().catch(() => []))?.[0];
@@ -5978,6 +5988,7 @@ function recordsView() {
                     </div>
                     <div class="between" style="margin-top:12px">
                       <button class="text-link" data-action="print-consent" data-id="${c.id}">${icon('download', 12)} Ver Documento Oficial Firmado (PDF)</button>
+                      <button type="button" class="btn small danger" data-action="delete-consent" data-id="${c.id}">${icon('close', 12)} Eliminar</button>
                     </div>
                   </div>`).join('') || empty('Sin consentimientos registrados', 'No hay consentimientos informados emitidos para este paciente.', btn('Emitir primer consentimiento', 'new-consent', 'plus', 'small', `data-patient-id="${p.id}"`))}
                 </div>
@@ -9071,6 +9082,91 @@ Devuelve SOLO un JSON válido con: title, stageSubtitle, currency ("USD" o "ARS"
       }
     });
   }, 50);
+}
+
+function printConsentDocument(id) {
+  const c = (S.data?.consents || []).find(x => x.id === id);
+  if (!c) return toast('Consentimiento no encontrado.', true);
+  const p = patientBy(c.patientId);
+  const win = window.open('', '_blank');
+  if (!win) return toast('Habilita las ventanas emergentes para ver o imprimir el PDF.', true);
+  win.document.write(`<!doctype html><html lang="es"><head><meta charset="utf-8"><title>Consentimiento Informado · ${esc(nameOf(p))}</title>
+  <style>
+    body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Arial,sans-serif;color:#1e293b;margin:0;padding:24px;background:#eef2f1;line-height:1.55}
+    .actions{max-width:780px;margin:0 auto 14px;display:flex;justify-content:space-between;align-items:center}
+    .btn{padding:10px 18px;border-radius:8px;border:none;background:#0d6e66;color:#fff;font-weight:700;cursor:pointer;font-size:13px}
+    .page{max-width:780px;margin:0 auto;background:#fff;padding:34px 44px;border-top:5px solid #0d6e66;box-shadow:0 8px 28px rgba(13,110,102,0.08)}
+    .hdr{display:flex;justify-content:space-between;align-items:center;border-bottom:2px solid #0d6e66;padding-bottom:12px;margin-bottom:18px}
+    h1{margin:0 0 10px;color:#0d6e66;font-size:19px}
+    .meta{background:#f8fbf9;border:1px solid #d5e3d8;border-radius:8px;padding:12px 14px;font-size:12.5px;margin-bottom:16px}
+    .body{white-space:pre-wrap;font-size:13px;line-height:1.7;margin:14px 0 22px}
+    .signs{display:grid;grid-template-columns:1fr 1fr;gap:24px;margin-top:28px;padding-top:14px;border-top:1px solid #e2e8f0}
+    .sign-box{text-align:center;font-size:12px}
+    .hash{margin-top:18px;padding:10px;background:#f1f5f9;border-radius:6px;font-family:monospace;font-size:10.5px;color:#475569;word-break:break-all}
+    .mattioli-doc-footer{margin-top:22px;padding-top:10px;border-top:1px solid #cbd5e1;text-align:center;font-size:10.5px;color:#64748b}
+    @media print{.actions{display:none}body{background:#fff;padding:0}.page{box-shadow:none;margin:0}}
+  </style></head><body>
+  <div class="actions"><span style="font-size:12.5px;color:#475569;font-weight:600">Consentimiento Informado · ${esc(nameOf(p))}</span><button class="btn" onclick="window.print()">Imprimir / Descargar PDF</button></div>
+  <div class="page">
+    <div class="hdr">
+      <div style="display:flex;align-items:center;gap:10px">${isMattioliBrand() ? MATTIOLI_MARK_IMG : ''}<div><strong style="color:#0d6e66;font-size:15px">${isMattioliBrand() ? 'Dra. Mattioli · Medicina Integrativa' : esc(S.data?.workspace?.name || 'Clínica')}</strong><div style="font-size:11px;color:#64748b">Ley 26.529 · Derechos del Paciente</div></div></div>
+      <div style="font-size:11px;color:#64748b">${fmtDate(c.signedAt, true)}</div>
+    </div>
+    <h1>${esc(c.title)}</h1>
+    <div class="meta"><b>Paciente:</b> ${esc(nameOf(p))} · <b>DNI:</b> ${esc(p?.dni || '—')}<br><b>Profesional:</b> ${isMattioliBrand() ? 'Dra. Maria Jose Mattioli · M.N. 100.330' : esc(c.doctorName || 'Profesional Actuante')}</div>
+    <div class="body">${esc(c.content)}</div>
+    <div class="signs">
+      <div class="sign-box">${c.patientSignature && String(c.patientSignature).startsWith('data:image') ? `<img src="${c.patientSignature}" style="max-height:70px;margin-bottom:6px"><br>` : '<div style="height:50px"></div>'}<div style="border-top:1px solid #475569;padding-top:6px"><b>Firma del Paciente</b><br>${esc(nameOf(p))}</div></div>
+      <div class="sign-box"><div style="height:50px"></div><div style="border-top:1px solid #475569;padding-top:6px"><b>Firma Profesional</b><br>${isMattioliBrand() ? 'Dra. Maria Jose Mattioli · M.N. 100.330' : esc(c.doctorName || '')}</div></div>
+    </div>
+    <div class="hash">Firma Digital HMAC-SHA256: ${esc(c.hash || 'Verificado')}</div>
+    ${isMattioliBrand() ? MATTIOLI_FOOTER_HTML : `<div class="mattioli-doc-footer">${esc(S.data?.workspace?.name || 'Abundance Clinic OS')}</div>`}
+  </div></body></html>`);
+  win.document.close();
+}
+
+function printRecordDocument(id) {
+  const r = (S.data?.records || []).find(x => x.id === id);
+  if (!r) return toast('Registro clínico no encontrado.', true);
+  const p = patientBy(r.patientId);
+  const content = typeof r.content === 'object' && r.content !== null ? r.content : { text: String(r.content || '') };
+  const bodyHtml = content.html
+    ? content.html
+    : (content.subjective || content.objective || content.assessment || content.plan)
+      ? `${content.subjective ? `<p><b>S · Subjetivo:</b><br>${esc(content.subjective)}</p>` : ''}
+         ${content.objective ? `<p><b>O · Objetivo:</b><br>${esc(content.objective)}</p>` : ''}
+         ${content.assessment ? `<p><b>A · Evaluación:</b><br>${esc(content.assessment)}</p>` : ''}
+         ${content.plan ? `<p><b>P · Plan:</b><br>${esc(content.plan)}</p>` : ''}`
+      : `<p style="white-space:pre-wrap">${esc(content.text || content.notes || r.notes || '')}</p>`;
+  const win = window.open('', '_blank');
+  if (!win) return toast('Habilita las ventanas emergentes para ver o imprimir el PDF.', true);
+  win.document.write(`<!doctype html><html lang="es"><head><meta charset="utf-8"><title>Historia Clínica · ${esc(nameOf(p))}</title>
+  <style>
+    body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Arial,sans-serif;color:#1e293b;margin:0;padding:24px;background:#eef2f1;line-height:1.55}
+    .actions{max-width:780px;margin:0 auto 14px;display:flex;justify-content:space-between;align-items:center}
+    .btn{padding:10px 18px;border-radius:8px;border:none;background:#0d6e66;color:#fff;font-weight:700;cursor:pointer;font-size:13px}
+    .page{max-width:780px;margin:0 auto;background:#fff;padding:34px 44px;border-top:5px solid #0d6e66;box-shadow:0 8px 28px rgba(13,110,102,0.08)}
+    .hdr{display:flex;justify-content:space-between;align-items:center;border-bottom:2px solid #0d6e66;padding-bottom:12px;margin-bottom:18px}
+    .meta{background:#f8fbf9;border:1px solid #d5e3d8;border-radius:8px;padding:12px 14px;font-size:12.5px;margin-bottom:16px}
+    h1{margin:0 0 12px;color:#0d6e66;font-size:18px}
+    .body{font-size:13px;line-height:1.65}
+    .hash{margin-top:20px;padding:10px;background:#f1f5f9;border-radius:6px;font-family:monospace;font-size:10.5px;color:#475569;word-break:break-all}
+    .mattioli-doc-footer{margin-top:22px;padding-top:10px;border-top:1px solid #cbd5e1;text-align:center;font-size:10.5px;color:#64748b}
+    @media print{.actions{display:none}body{background:#fff;padding:0}.page{box-shadow:none;margin:0}}
+  </style></head><body>
+  <div class="actions"><span style="font-size:12.5px;color:#475569;font-weight:600">Documento HCE · ${esc(nameOf(p))}</span><button class="btn" onclick="window.print()">Imprimir / Descargar PDF</button></div>
+  <div class="page">
+    <div class="hdr">
+      <div style="display:flex;align-items:center;gap:10px">${isMattioliBrand() ? MATTIOLI_MARK_IMG : ''}<div><strong style="color:#0d6e66;font-size:15px">${isMattioliBrand() ? 'Dra. Mattioli · Medicina Integrativa' : esc(S.data?.workspace?.name || 'Clínica')}</strong><div style="font-size:11px;color:#64748b">${esc(formatLegalDoctorSignature(r))}</div></div></div>
+      <div style="font-size:11px;color:#64748b">${fmtDate(r.createdAt, true)} · ${fmtTime(r.createdAt)}</div>
+    </div>
+    <div class="meta"><b>Paciente:</b> ${esc(nameOf(p))} · <b>DNI:</b> ${esc(p?.dni || '—')} · <b>Cobertura:</b> ${esc(p?.coverage || 'Particular')}</div>
+    <h1>${esc(r.problem || content.problem || r.title || content.title || 'Evolución Clínica')}</h1>
+    <div class="body">${bodyHtml}</div>
+    <div class="hash">Trazabilidad inmutable SHA-256 (Ley 26.529): ${esc(r.hash || 'Verificado')}</div>
+    ${isMattioliBrand() ? MATTIOLI_FOOTER_HTML : `<div class="mattioli-doc-footer">${esc(S.data?.workspace?.name || 'Abundance Clinic OS')}</div>`}
+  </div></body></html>`);
+  win.document.close();
 }
 
 function viewAttachmentModal(recordIdOrUrl, fileIdxOrName = 0, explicitType = '') {
@@ -12589,7 +12685,16 @@ document.addEventListener('click', async e => {
         consentDialog(patId, 'THERAPY');
         break;
       }
-      case 'print-consent': window.open('/api/consents/' + id + '/document', '_blank'); break;
+      case 'print-consent': printConsentDocument(id); break;
+      case 'delete-consent': {
+        if (confirm('¿Confirma eliminar este consentimiento informado?')) {
+          await api('/api/consents/' + id, 'DELETE');
+          await refresh();
+          contentOnly();
+          toast('Consentimiento eliminado.');
+        }
+        break;
+      }
       case 'new-record': if (!S.data?.patients?.length) patientForm(); else recordForm(); break;
       case 'amend-record': recordForm(id); break;
       case 'verify-record': await verifyRecord(id); break;
@@ -12643,7 +12748,7 @@ document.addEventListener('click', async e => {
         break;
       }
       case 'export-patients': exportPatients(); break;
-      case 'print-record': window.open('/api/records/' + id + '/document', '_blank'); break;
+      case 'print-record': printRecordDocument(id); break;
       case 'print-prescription': printPrescriptionDocument(id); break;
       case 'send-wa-reminder': {
         el.disabled = true;
