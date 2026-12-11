@@ -4077,7 +4077,7 @@ function printPreconsultaGuide(clinicId) {
       <li>Integramos antecedentes médicos, descanso, digestión, alimentación, estrés y hábitos.</li>
       <li>Si hace falta, solicitamos estudios específicos y armamos tu plan terapéutico personalizado.</li>
     </ul>
-    ${isMat ? `<div class="foot">Dra. Maria Jose Mattioli · M.N. 100.330 · Lucio V. Mansilla 2686 3º 8, CABA · +54 11 2327 1371<br>dramattioli.com · @dra_mattioli · Medicina Integrativa y Funcional</div>` : ''}
+    ${isMat ? `<div class="foot">Dra. María José Mattioli · M.N. 100.330 · Lucio V. Mansilla 2686 3º 8, CABA · +54 11 2327 1371<br>dramattioli.com · @dra_mattioli · Medicina Integrativa y Funcional</div>` : ''}
   </div></body></html>`);
   win.document.close();
 }
@@ -4087,7 +4087,7 @@ function preconsultaPage(clinicId) {
   const isMat = wsId === 'ws-db919406' || /mattioli/i.test(wsId);
   const clinics = S.portal?.clinics || [];
   const clinicObj = clinics.find(c => c.id === wsId);
-  const clinicName = clinicObj?.name || (isMat ? 'Dra. Maria Jose Mattioli · Medicina Integrativa' : 'Abundance · Clinic OS');
+  const clinicName = clinicObj?.name || (isMat ? 'Dra. María José Mattioli · M.N. 100.330 · Medicina Integrativa' : 'Abundance · Clinic OS');
 
   if (S.preconsultaDone) {
     $('#app').innerHTML = `
@@ -5013,7 +5013,7 @@ function fmtOmniDate(isoStr) {
 function formatLegalDoctorSignature(r) {
   const rawAuthor = String(r?.author || '').trim();
   if (isMattioliBrand() && (!rawAuthor || /mattioli|admin\s+doctora|bioqu[ií]mica/i.test(rawAuthor))) {
-    return 'Dra. Maria Jose Mattioli · M.N. 100.330';
+    return 'Dra. María José Mattioli · M.N. 100.330';
   }
   const cleanName = rawAuthor.replace(/^Admin\s+/i, '').trim() || 'Profesional Médico';
   const lic = r?.license ? ` · M.N. ${r.license}` : '';
@@ -8073,7 +8073,7 @@ function isMattioliBrand() {
 
 const MATTIOLI_LOGO_SVG = `<div style="display:flex;flex-direction:column;align-items:flex-start"><img src="/assets/mattioli-header-logo.png" alt="Dra. Mattioli · Medicina Integrativa" style="height:46px;width:auto;max-width:100%;object-fit:contain;display:block"><div class="serif" style="font-size:9.5pt;font-weight:700;color:#006666;letter-spacing:1.2px;margin-top:6px">LABORATORIO DE SALUD FUNCIONAL</div></div>`;
 const MATTIOLI_MARK_IMG = `<img src="/assets/mattioli-header-logo.png" alt="Dra. Mattioli · Medicina Integrativa" style="height:42px;width:auto;max-width:100%;object-fit:contain;display:block">`;
-const MATTIOLI_FOOTER_HTML = `<div class="mattioli-doc-footer">Dra. Maria Jose Mattioli · M.N. 100.330 · Lucio V. Mansilla 2686 3º 8, CABA · +54 11 2327 1371<br>dramattioli.com · @dra_mattioli · Medicina Integrativa y Funcional</div>`;
+const MATTIOLI_FOOTER_HTML = `<div class="mattioli-doc-footer">Dra. María José Mattioli · M.N. 100.330 · Lucio V. Mansilla 2686 3º 8, CABA · +54 11 2327 1371<br>dramattioli.com · @dra_mattioli · Medicina Integrativa y Funcional</div>`;
 
 function printClinicalProtocolDocument(patientId) {
   const p = patientBy(patientId);
@@ -8159,7 +8159,7 @@ function printClinicalProtocolDocument(patientId) {
         <tr><td class="lbl">Alergias / intolerancias</td><td>${esc(mh.allergies || 'No registradas — confirmar antes de la S1')}</td></tr>
         <tr><td class="lbl">Frecuencia del ciclo</td><td>${esc(ip.frequency || 'Según indicación médica')}</td></tr>
         <tr><td class="lbl">Terapias del ciclo</td><td>${esc(ip.therapy || 'Cámara Hiperbárica · Fotobiomodulación · Sueroterapia IV')}</td></tr>
-        <tr><td class="lbl">Médica tratante</td><td>${isMattioliBrand() ? 'Dra. Maria Jose Mattioli — M.N. 100.330' : `${esc(doc.name)} — ${esc(doc.licenseNumber)}`}</td></tr>
+        <tr><td class="lbl">Médica tratante</td><td>${isMattioliBrand() ? 'Dra. María José Mattioli · M.N. 100.330' : `${esc(doc.name)} — ${esc(doc.licenseNumber)}`}</td></tr>
       </tbody>
     </table>
 
@@ -8281,7 +8281,7 @@ function printQuoteDocument(id) {
       diags ? [isOnco ? 'Diagnósticos de trabajo' : 'Diagnósticos', diags] : null,
       meds ? ['Medicación actual', meds] : null,
       ests ? ['Estudios', ests] : null,
-      ['Médica tratante', 'Dra. Maria Jose Mattioli — M.N. 100.330']
+      ['Médica tratante', 'Dra. María José Mattioli · M.N. 100.330']
     ].filter(Boolean);
 
     win.document.write(`<!doctype html><html lang="es"><head><meta charset="utf-8"><title>${esc(qt.title || progDef.label)} · ${esc(nameOf(p))}</title>
@@ -8320,7 +8320,7 @@ function printQuoteDocument(id) {
       @media print{.actions{display:none}body{background:#fff;padding:0}.page{box-shadow:none;margin:0;padding:0;border-top:4px solid #006666}}
     </style></head><body>
     <div class="actions">
-      <span style="font-size:12.5px;color:#3A4A48;font-weight:600">${esc(progDef.label)} · Dra. Maria Jose Mattioli · ${esc(qNum)}</span>
+      <span style="font-size:12.5px;color:#3A4A48;font-weight:600">${esc(progDef.label)} · Dra. María José Mattioli · M.N. 100.330 · ${esc(qNum)}</span>
       <button class="btn" onclick="window.print()">Imprimir / Descargar PDF</button>
     </div>
     <div class="page">
@@ -8349,8 +8349,8 @@ function printQuoteDocument(id) {
             <tr><td class="lbl">Vía de aplicación</td><td>Sistémica (intravenosa) / local según indicación médica</td></tr>
             <tr><td class="lbl">Duración</td><td>Un año, en tres etapas</td></tr>
             <tr><td class="lbl">Lugar del procedimiento</td><td>Sanatorio Otamendi y Miroli</td></tr>
-            <tr><td class="lbl">Equipo</td><td>Dra. Maria Jose Mattioli junto con el equipo de Medicina Regenerativa de los Dres. Carlos Marchese y Rolando Rivera</td></tr>
-            <tr><td class="lbl">Médica tratante</td><td>Dra. Maria Jose Mattioli — M.N. 100.330</td></tr>
+            <tr><td class="lbl">Equipo</td><td>Dra. María José Mattioli · M.N. 100.330 junto con el equipo de Medicina Regenerativa de los Dres. Carlos Marchese y Rolando Rivera</td></tr>
+            <tr><td class="lbl">Médica tratante</td><td>Dra. María José Mattioli · M.N. 100.330</td></tr>
           ` : fichaRows.map(([k, v]) => `<tr><td class="lbl">${esc(k)}</td><td>${esc(v)}</td></tr>`).join('')}
         </tbody>
       </table>
@@ -8447,11 +8447,11 @@ function printQuoteDocument(id) {
 
       <div style="margin-top:20px">
         <div style="font-size:9pt;color:#2B2B2B">Con compromiso profesional,</div>
-        <div class="serif" style="font-size:12pt;font-weight:700;color:#006666;margin-top:4px">DRA. MARIA JOSE MATTIOLI</div>
-        <div style="font-size:8.5pt;color:#6B6B6B;margin-top:2px">Medicina Integrativa y Funcional · M.N. 100.330</div>
+        <div class="serif" style="font-size:12pt;font-weight:700;color:#006666;margin-top:4px">DRA. MARÍA JOSÉ MATTIOLI · M.N. 100.330</div>
+        <div style="font-size:8.5pt;color:#6B6B6B;margin-top:2px">Medicina Integrativa y Funcional</div>
       </div>
       <div style="text-align:center;font-style:italic;font-size:8.5pt;color:#006666;margin-top:16px">
-        Método LSF Healthspan® — creado por la Dra. Maria Jose Mattioli. Un método propio, exclusivo del Laboratorio de Salud Funcional.
+        Método LSF Healthspan® — creado por la Dra. María José Mattioli · M.N. 100.330. Un método propio, exclusivo del Laboratorio de Salud Funcional.
       </div>
       ${MATTIOLI_FOOTER_HTML}
     </div></body></html>`);
@@ -9034,11 +9034,11 @@ function quoteForm(patientId = null) {
       if (btnEl) { btnEl.disabled = true; btnEl.textContent = 'Generando con IA...'; }
       try {
         const gen = $('#field-gender')?.value || 'femenino';
-        const prompt = `Sos la asistente de presupuestos del Laboratorio de Salud Funcional (Dra. Maria Jose Mattioli, Metodo LSF Healthspan).
+        const prompt = `Sos la asistente de presupuestos del Laboratorio de Salud Funcional (Dra. María José Mattioli · M.N. 100.330, Metodo LSF Healthspan).
 Indicación personalizada de la doctora (prioridad máxima): "${doctorPrompt || 'Elaborar presupuesto personalizado según la historia clínica del paciente, sin plantillas genéricas.'}".
 Género: ${gen}.
 Paciente: ${nameOf(curPat)} (DNI ${curPat?.dni || '—'}). Antecedentes: ${curMh.pathological || 'sin datos'}. Medicación: ${curMh.medications || 'sin datos'}. Alergias: ${curMh.allergies || 'ninguna'}. Registros recientes: ${recSummary || 'primera consulta'}.
-REGLAS ESTRICTAS: Primera persona singular (yo), "Maria Jose Mattioli" SIN acentos. NUNCA menciones fórmulas, activos secretos, ANMAT ni traumas/abuso/conflictos familiares (suavizá a "estrés sostenido").
+REGLAS ESTRICTAS: Primera persona singular (yo), firmá como "Dra. María José Mattioli · M.N. 100.330". NUNCA menciones fórmulas, activos secretos, ANMAT ni traumas/abuso/conflictos familiares (suavizá a "estrés sostenido").
 Devuelve SOLO un JSON válido con: title, stageSubtitle, currency ("USD" o "ARS"), items (array de objetos { description, quantity, unitPrice } según lo pedido por la doctora), motivoConsulta, diagnosticos, medicacionActual, estudiosResumen, objetivoPrincipal, clinicalContext, rationale, objectives (array de 4 a 6 strings positivos), schedulePlan.`;
         const res = await api('/api/copilot', 'POST', { text: prompt });
         const raw = String(res?.answer || '');
@@ -9113,11 +9113,11 @@ function printConsentDocument(id) {
       <div style="font-size:11px;color:#64748b">${fmtDate(c.signedAt, true)}</div>
     </div>
     <h1>${esc(c.title)}</h1>
-    <div class="meta"><b>Paciente:</b> ${esc(nameOf(p))} · <b>DNI:</b> ${esc(p?.dni || '—')}<br><b>Profesional:</b> ${isMattioliBrand() ? 'Dra. Maria Jose Mattioli · M.N. 100.330' : esc(c.doctorName || 'Profesional Actuante')}</div>
+    <div class="meta"><b>Paciente:</b> ${esc(nameOf(p))} · <b>DNI:</b> ${esc(p?.dni || '—')}<br><b>Profesional:</b> ${isMattioliBrand() ? 'Dra. María José Mattioli · M.N. 100.330' : esc(c.doctorName || 'Profesional Actuante')}</div>
     <div class="body">${esc(c.content)}</div>
     <div class="signs">
       <div class="sign-box">${c.patientSignature && String(c.patientSignature).startsWith('data:image') ? `<img src="${c.patientSignature}" style="max-height:70px;margin-bottom:6px"><br>` : '<div style="height:50px"></div>'}<div style="border-top:1px solid #475569;padding-top:6px"><b>Firma del Paciente</b><br>${esc(nameOf(p))}</div></div>
-      <div class="sign-box"><div style="height:50px"></div><div style="border-top:1px solid #475569;padding-top:6px"><b>Firma Profesional</b><br>${isMattioliBrand() ? 'Dra. Maria Jose Mattioli · M.N. 100.330' : esc(c.doctorName || '')}</div></div>
+      <div class="sign-box"><div style="height:50px"></div><div style="border-top:1px solid #475569;padding-top:6px"><b>Firma Profesional</b><br>${isMattioliBrand() ? 'Dra. María José Mattioli · M.N. 100.330' : esc(c.doctorName || '')}</div></div>
     </div>
     <div class="hash">Firma Digital HMAC-SHA256: ${esc(c.hash || 'Verificado')}</div>
     ${isMattioliBrand() ? MATTIOLI_FOOTER_HTML : `<div class="mattioli-doc-footer">${esc(S.data?.workspace?.name || 'Abundance Clinic OS')}</div>`}
@@ -10802,7 +10802,7 @@ function printSessionSheetDocument(patientId, sheetIndex) {
     <div class="hdr">
       <div>
         <h1>SEGUIMIENTO DE SESIÓN DE ${esc(String(s.therapy || 'SUEROTERAPIA').toUpperCase())}</h1>
-        <div class="sub">${isMattioliBrand() ? 'Dra. Maria Jose Mattioli' : esc(S.data?.workspace?.name || 'Clínica')}</div>
+        <div class="sub">${isMattioliBrand() ? 'Dra. María José Mattioli · M.N. 100.330' : esc(S.data?.workspace?.name || 'Clínica')}</div>
       </div>
       ${isMattioliBrand() ? MATTIOLI_MARK_IMG : ''}
     </div>
