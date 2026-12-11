@@ -4636,20 +4636,21 @@ function scheduleView() {
   } else {
     // VISTA CRONOLÓGICA (DÍA / SEMANA)
     if (S.calendar === 'day') {
-      mainScheduleHtml = `<div style="padding:14px 20px">
+      mainScheduleHtml = `<div style="margin-top:8px">
         ${chosen.length ? chosen.map(a => {
           const doc = doctorBy(a.doctorId);
           const p = patientBy(a.patientId);
           const rec = getReceptionForAppt(a);
           const isRecOpen = S.expandedReceptionApptId === a.id;
           const past = isAppointmentPast(a);
+          const cleanNotes = String(a.notes || '').replace(/\s*\[(?:GHL|OMNIA):[^\]]+\]/gi, '').trim();
           const statusHtml = rec.arrived && a.status !== 'IN_PROGRESS' && a.status !== 'COMPLETED'
             ? '<span class="badge" style="background:#fdf3e7;color:#9a5b13;border:1px solid #f3d6b3">● Llegó · en recepción</span>'
             : badge(a.status);
-          return `<div class="slot-booking-wrap" style="margin-bottom:10px;border:${isRecOpen ? '1.5px solid #b47b34' : '1px solid #e2e8e2'};border-radius:14px;padding:10px 14px;background:#fff;box-shadow:${isRecOpen ? '0 4px 14px rgba(180,123,52,0.10)' : 'none'};${past && a.status !== 'IN_PROGRESS' ? 'opacity:0.75' : ''}">
-            <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap">
+          return `<div class="slot-booking-wrap" style="margin-bottom:10px;border:${isRecOpen ? '1.5px solid #b47b34' : '1px solid #e2e8e2'};border-radius:14px;padding:12px 16px;background:#fff;box-shadow:${isRecOpen ? '0 4px 14px rgba(180,123,52,0.10)' : '0 1px 2px rgba(0,0,0,0.02)'};${past && a.status !== 'IN_PROGRESS' ? 'opacity:0.78' : ''}">
+            <div style="display:flex;align-items:center;gap:14px;flex-wrap:wrap">
               <div style="min-width:52px;text-align:left;cursor:pointer" data-action="appointment-detail" data-id="${a.id}">
-                <div style="font-weight:800;font-size:14px;color:#18362b">${fmtTime(a.startAt)}</div>
+                <div style="font-weight:800;font-size:14.5px;color:#18362b">${fmtTime(a.startAt)}</div>
                 <div class="tiny muted">${a.duration} min</div>
               </div>
               <div style="cursor:pointer;display:flex;align-items:center;gap:10px;flex:1;min-width:200px" data-action="appointment-detail" data-id="${a.id}">
@@ -4657,7 +4658,7 @@ function scheduleView() {
                 <div style="min-width:0">
                   <div class="patient-name">${esc(nameOf(p))}</div>
                   <div class="patient-sub" style="display:block">
-                    ${esc(types[a.type] || a.type)} · ${esc(doc?.name || 'Profesional')}${a.notes ? ` · ${esc(a.notes)}` : ''}
+                    ${esc(types[a.type] || a.type)} · ${esc(doc?.name || 'Profesional')}${cleanNotes ? ` · ${esc(cleanNotes)}` : ''}
                   </div>
                 </div>
               </div>
@@ -4668,8 +4669,8 @@ function scheduleView() {
             </div>
             ${isRecOpen ? renderApptReceptionPanel(a) : ''}
           </div>`;
-        }).join('') : empty('Sin turnos programados para esta fecha', 'Agendá un nuevo turno o cambiá de fecha/agenda.', btn('Agendar turno', 'new-appointment', 'plus', 'primary'))}
-        ${chosen.length ? `<div style="margin-top:6px"><button type="button" class="free-slot" style="width:100%;justify-content:center" data-action="new-appointment">${icon('plus', 12)} Agendar nuevo turno</button></div>` : ''}
+        }).join('') : `<div class="panel" style="padding:28px 20px">${empty('Sin turnos programados para esta fecha', 'Agendá un nuevo turno o cambiá de fecha/agenda.', btn('Agendar turno', 'new-appointment', 'plus', 'primary'))}</div>`}
+        ${chosen.length ? `<div style="margin-top:8px"><button type="button" class="free-slot" style="width:100%;justify-content:center" data-action="new-appointment">${icon('plus', 12)} Agendar nuevo turno</button></div>` : ''}
       </div>`;
     } else {
       const weekday = new Date(`${S.date}T12:00:00-03:00`).getUTCDay();
@@ -4697,93 +4698,50 @@ function scheduleView() {
   return heading('Agenda Médica & Administrativa', 'Turnos médicos y agendas administrativas en paralelo. Recepción recibe al paciente, registra el cobro y lo pasa a Cobros.',
     btn('Nueva Agenda', 'new-agenda', 'plus') + btn('Nuevo turno', 'new-appointment', 'plus', 'primary')
   ) +
-  `<div class="schedule-layout">
-    <section class="panel">
-      ${agendaStrip}
-      <div class="toolbar between">
+  `<div style="max-width:1180px">
+    <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:10px">
+      <div class="flex" style="gap:6px;flex-wrap:wrap;align-items:center">
+        <button class="agenda-pill ${currentAgenda === 'ALL' ? 'active' : ''}" data-action="select-agenda" data-id="ALL"><span class="dot" style="background:#557060"></span><span>Todas</span></button>
+        ${agendas.map(ag => `
+          <button class="agenda-pill ${currentAgenda === ag.id ? 'active' : ''}" data-action="select-agenda" data-id="${ag.id}">
+            <span class="dot" style="background:${ag.color || '#1b4c37'}"></span><span>${esc(ag.name)}</span>
+          </button>
+        `).join('')}
+      </div>
+      <div class="flex" style="gap:8px;align-items:center;flex-wrap:wrap">
         <div class="date-controls">
           <button class="icon-btn" data-action="prev-date" aria-label="Día anterior">${icon('left', 15)}</button>
+          ${btn('Hoy', 'today', '', 'small')}
           <input type="date" aria-label="Fecha de la agenda" value="${S.date}" data-change="date">
           <button class="icon-btn" data-action="next-date" aria-label="Día siguiente">${icon('chevron', 15)}</button>
-          ${btn('Hoy', 'today', '', 'small')}
         </div>
-        <div style="display:flex;gap:10px;align-items:center">
+        <div class="segmented">
+          <button data-action="schedule-mode" data-value="timeline" class="${S.scheduleMode !== 'by-treatment' ? 'active' : ''}">Lista</button>
+          <button data-action="schedule-mode" data-value="by-treatment" class="${S.scheduleMode === 'by-treatment' ? 'active' : ''}">Por Tratamiento</button>
+        </div>
+        ${S.scheduleMode !== 'by-treatment' ? `
           <div class="segmented">
-            <button data-action="schedule-mode" data-value="timeline" class="${S.scheduleMode !== 'by-treatment' ? 'active' : ''}">Línea Horaria</button>
-            <button data-action="schedule-mode" data-value="by-treatment" class="${S.scheduleMode === 'by-treatment' ? 'active' : ''}">Desglose por Tratamiento</button>
+            <button data-action="calendar-mode" data-value="day" class="${S.calendar === 'day' ? 'active' : ''}">Día</button>
+            <button data-action="calendar-mode" data-value="week" class="${S.calendar === 'week' ? 'active' : ''}">Semana</button>
           </div>
-          ${S.scheduleMode !== 'by-treatment' ? `
-            <div class="segmented">
-              <button data-action="calendar-mode" data-value="day" class="${S.calendar === 'day' ? 'active' : ''}">Día</button>
-              <button data-action="calendar-mode" data-value="week" class="${S.calendar === 'week' ? 'active' : ''}">Semana</button>
-            </div>
-          ` : ''}
-        </div>
+        ` : ''}
       </div>
-      <div class="toolbar between">
-        <div style="display:flex;align-items:center;gap:10px">
-          <select data-change="doctor" aria-label="Filtrar por profesional">
-            <option value="">Todos los profesionales</option>
-            ${(S.data.doctors || []).map(d => `<option value="${d.id}" ${S.doctor === d.id ? 'selected' : ''}>${esc(d.name)}</option>`).join('')}
-          </select>
-          <span class="muted tiny">${chosen.length} turnos visualizados</span>
-        </div>
+    </div>
+    <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:12px">
+      <div style="flex:1;min-width:260px">${categoryFilters}</div>
+      <div class="flex" style="gap:8px;align-items:center">
+        <select data-change="doctor" aria-label="Filtrar por profesional" style="padding:6px 10px;border-radius:10px;border:1px solid #d5dfd8;background:#fff;font-size:12px">
+          <option value="">Todos los profesionales</option>
+          ${(S.data.doctors || []).map(d => `<option value="${d.id}" ${S.doctor === d.id ? 'selected' : ''}>${esc(d.name)}</option>`).join('')}
+        </select>
+        <span class="muted tiny">${chosen.length} turnos</span>
       </div>
-      <div style="padding:0 20px">
-        ${categoryFilters}
-      </div>
-      ${mainScheduleHtml}
-      <div class="panel-footer">
-        <span>Validación automática de superposiciones y disponibilidad</span>
-        <span>${allDayAppointments.filter(a => a.status === 'CANCELLED').length} cancelados</span>
-      </div>
-    </section>
-
-    <aside class="stack schedule-aside">
-      <section class="panel">
-        <div class="panel-header between">
-          <h2>Equipo Profesional</h2>
-          <button class="btn small ghost" data-action="nav-staff" title="Gestionar personal y accesos">${icon('users', 13)} Personal</button>
-        </div>
-        <div class="panel-body">
-          ${S.doctor ? `
-            <div class="doctor-filter-banner">
-              <span>Filtrando por <b>${esc(doctorBy(S.doctor)?.name)}</b></span>
-              <button class="btn small ghost" data-action="clear-doctor-filter" style="padding:2px 6px;height:auto">${icon('close', 12)} Ver todos</button>
-            </div>
-          ` : ''}
-          ${(S.data.doctors || []).length ? (S.data.doctors || []).map((d, i) => {
-            const docAppts = allDayAppointments.filter(a => a.doctorId === d.id);
-            const surgeries = docAppts.filter(a => a.type === 'SURGERY').length;
-            const consultations = docAppts.filter(a => a.type === 'CONSULTATION').length;
-            const procedures = docAppts.filter(a => a.type === 'PROCEDURE').length;
-            const nextAppt = docAppts.find(a => a.status === 'CONFIRMED' || a.status === 'PENDING');
-            const isSelected = S.doctor === d.id;
-            return `
-            <div class="doctor-card-interactive ${isSelected ? 'selected' : ''}" data-action="select-doctor-filter" data-id="${d.id}" title="Hacer clic para filtrar la agenda por este profesional">
-              ${avatar(d.name, i)}
-              <div style="flex:1;min-width:0">
-                <div style="display:flex;align-items:center;justify-content:space-between">
-                  <h4 style="margin:0;font-size:12px;color:#18362b">${esc(d.name)}</h4>
-                  ${isSelected ? `<span style="color:#2a6845">${icon('check', 14)}</span>` : ''}
-                </div>
-                <p style="margin:2px 0 0;font-size:10px;color:#7a8c7e">${esc(d.specialty)}</p>
-                <div class="doctor-card-badge">
-                  ${docAppts.length ? `${docAppts.length} ${docAppts.length === 1 ? 'turno' : 'turnos'} hoy${surgeries ? ` (${surgeries} quiróf.)` : ''}` : 'Sin turnos hoy'}
-                </div>
-                ${nextAppt ? `<div class="tiny muted" style="margin-top:3px">${icon('clock', 11)} Próx: ${fmtTime(nextAppt.startAt)} hs · ${esc(nameOf(patientBy(nextAppt.patientId)))}</div>` : ''}
-              </div>
-            </div>`;
-          }).join('') : `
-            <div class="empty" style="padding:20px 10px">
-              <p style="font-size:11px">Aún no hay profesionales médicos dados de alta.</p>
-              <button class="btn small primary" data-action="new-staff" style="margin-top:8px">${icon('plus', 12)} Agregar Médico</button>
-            </div>
-          `}
-        </div>
-      </section>
-      <div class="info-box">${icon('shield', 18)}<div><strong>Disponibilidad coordinada</strong><br>Haz clic en cualquier profesional para filtrar la agenda y ver sus turnos asignados en tiempo real.</div></div>
-    </aside>
+    </div>
+    ${mainScheduleHtml}
+    <div class="tiny muted" style="margin-top:10px;display:flex;justify-content:space-between;flex-wrap:wrap;gap:8px">
+      <span>Al tocar "Registrar y enviar a Cobros" el turno pasa a "En consulta" y se sincroniza con Terapias Ambulatorias.</span>
+      <span>${allDayAppointments.filter(a => a.status === 'CANCELLED').length} cancelados</span>
+    </div>
   </div>`;
 }
 
