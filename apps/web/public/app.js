@@ -2500,7 +2500,11 @@ Acciones válidas:
 - {"type":"create_appointment","patientId":"...","date":"YYYY-MM-DD","time":"HH:MM"}
 - {"type":"cancel_appointment","appointmentId":"..."}
 - {"type":"open_new_appointment","time":"HH:MM","date":"YYYY-MM-DD"}
-- {"type":"open_new_patient"}`;
+- {"type":"open_new_patient"}
+- {"type":"create_invoice","patientId":"...","patientName":"...","concept":"...","amount":50000,"invoiceType":"C"}
+- {"type":"create_quote","patientId":"...","patientName":"...","prompt":"..."}
+- {"type":"create_payment","patientId":"...","patientName":"...","amount":50000,"method":"TRANSFERENCIA","reference":"..."}
+- {"type":"create_hospital_day_order","patientId":"...","patientName":"..."}`;
 
     let rawAnswer = '';
     let source = 'AI_CONNECTED';
@@ -2980,16 +2984,14 @@ function shell() {
               ${navItem('home', 'home')}
               ${navItem('schedule', 'calendar', activeDay().length)}
               ${navItem('patients', 'users')}
-              ${navItem('records', 'file')}
-              ${navItem('specialty', 'activity')}
             </div>
 
-            ${hasFeature('hospitalDay') ? `
-              <div class="nav-section">
-                <div class="nav-group">Procedimientos</div>
-                ${navItem('hospitalDay', 'activity', (d?.medicalOrders || []).filter(o => o.status === 'PENDING' || o.status === 'IN_PROGRESS').length)}
-              </div>
-            ` : ''}
+            <div class="nav-section">
+              <div class="nav-group">Procedimientos</div>
+              ${navItem('records', 'file')}
+              ${navItem('specialty', 'activity')}
+              ${hasFeature('hospitalDay') ? navItem('hospitalDay', 'activity', (d?.medicalOrders || []).filter(o => o.status === 'PENDING' || o.status === 'IN_PROGRESS').length) : ''}
+            </div>
 
             ${(hasFeature('inventory') || hasFeature('billing')) ? `
               <div class="nav-section">
@@ -6315,11 +6317,9 @@ function billingView() {
   const arcaInteg = (S.data?.integrations || []).find(i => i.id === 'arca');
   const arcaConnected = Boolean(arcaInteg && arcaInteg.status === 'CONNECTED');
 
-  return heading('Facturación y Presupuestos', 'Control categorizado de ingresos (señas, pagos totales, cuotas), egresos operativos, facturación ARCA y presupuestos clínicos personalizados con IA.',
-    btn('Presupuesto IA', 'new-quote', 'spark') +
-    btn('Facturar Foto', 'open-invoice-ai-import', 'upload') +
-    btn('Registrar Egreso', 'new-expense', 'wallet') +
-    btn('Factura ARCA', 'new-invoice', 'file') +
+  return heading('Facturación y Presupuestos', 'Control categorizado de ingresos, facturación ARCA y presupuestos clínicos personalizados con IA.',
+    btn('Presupuesto', 'new-quote', 'spark') +
+    btn('Emitir Factura', 'new-invoice', 'file') +
     btn('Registrar Ingreso', 'new-payment', 'plus', 'primary')
   ) +
   `<div class="stats" style="grid-template-columns:repeat(4,minmax(0,1fr))">
@@ -6342,6 +6342,7 @@ function billingView() {
           <button class="chip ${movFilter === 'DEPOSIT' ? 'active' : ''}" data-action="payment-filter" data-val="DEPOSIT">Señas / Anticipos</button>
           <button class="chip ${movFilter === 'FULL_PAYMENT' ? 'active' : ''}" data-action="payment-filter" data-val="FULL_PAYMENT">Pagos Totales / Cuotas</button>
           <button class="chip ${movFilter === 'EXPENSE' ? 'active' : ''}" data-action="payment-filter" data-val="EXPENSE">Egresos (${expenses.length})</button>
+          <button type="button" class="btn small" data-action="new-expense" style="margin-left:auto">${icon('wallet', 12)} Registrar Egreso</button>
         </div>
       ` : ''}
     </div>
@@ -6805,7 +6806,20 @@ async function navigate(view, push = true) {
   S.view = view;
   S.mobile = false;
   if (!PREVIEW && push) history.pushState({}, '', paths[view] || '/');
-  render();
+  const shellEl = $('.app-shell');
+  if (shellEl && view !== 'portal' && view !== 'preconsulta' && S.session) {
+    const collapseSidebar = view !== 'home' && !(isAdmin && !S.supportMode && view === 'admin');
+    shellEl.classList.toggle('sidebar-collapsed', collapseSidebar);
+    $('.sidebar')?.classList.remove('open');
+    document.querySelectorAll('.sidebar .nav-item').forEach(a => {
+      a.classList.toggle('active', a.dataset.nav === view);
+    });
+    const bc = $('.breadcrumb b');
+    if (bc) bc.textContent = view === 'specialty' ? specialtyNavLabel() : (titles[view] || view);
+    contentOnly();
+  } else {
+    render();
+  }
   window.scrollTo(0, 0);
 }
 
@@ -6873,8 +6887,18 @@ function selectField(label, name, options, selected = '', full = false) {
   return `<div class="form-field ${full ? 'full' : ''}"><label for="field-${name}">${label}</label><select id="field-${name}" name="${name}" required>${options.map(([v, l]) => `<option value="${esc(v)}" ${v === selected ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select></div>`;
 }
 
-function patientSelect(selected = '') {
-  return selectField('Paciente', 'patientId', (S.data?.patients || []).map(p => [p.id, nameOf(p)]), selected || S.selectedPatient || S.data?.patients[0]?.id, true);
+function patientSelect(selected = '', opts = {}) {
+  const { required = true, emptyLabel = '-- Seleccionar paciente --', label = 'Paciente *', full = true, selectId = 'field-patientId' } = opts;
+  const selId = typeof selected === 'object' && selected ? selected.id : (selected || '');
+  const patients = S.data?.patients || [];
+  return `<div class="form-field ${full ? 'full' : ''}">
+    <label for="${esc(selectId)}">${esc(label)}</label>
+    <input type="search" data-patient-filter="${esc(selectId)}" placeholder="Buscar paciente por nombre, apellido o DNI..." autocomplete="off" style="margin-bottom:6px">
+    <select id="${esc(selectId)}" name="patientId" ${required ? 'required' : ''}>
+      <option value="">${esc(emptyLabel)}</option>
+      ${patients.map(p => `<option value="${esc(p.id)}" ${p.id === selId ? 'selected' : ''}>${esc(nameOf(p))} (DNI ${esc(p.dni || '—')})</option>`).join('')}
+    </select>
+  </div>`;
 }
 
 function patientForm(id) {
@@ -7076,7 +7100,7 @@ function appointmentForm(opts = {}) {
     { id: 'ag-adm', name: 'Agenda Administrativa' },
     { id: 'ag-surg', name: 'Quirófano / Procedimientos' }
   ];
-  const fields = patientSelect(existing?.patientId || opts.patientId) +
+  const fields = patientSelect(existing?.patientId || opts.patientId || '') +
     selectField('Agenda de Destino', 'agendaId', agendas.map(a => [a.id, a.name]), existing?.agendaId || opts.agendaId || (S.selectedAgenda !== 'ALL' ? S.selectedAgenda : agendas[0]?.id), true) +
     selectField('Profesional responsable', 'doctorId', S.data.doctors.map(d => [d.id, d.name]), existing?.doctorId || opts.doctorId || S.doctor || S.data.doctors[0]?.id, true) +
     field('Fecha', 'date', 'date', date, 'required') +
@@ -9501,7 +9525,7 @@ function hospitalDayView() {
 }
 
 function newHospitalDayOrderDialog(patientId = null, defaultResource = null, defaultTherapy = null, presetOrder = null) {
-  const p = patientBy(presetOrder?.patientId || patientId) || S.data.patients[0];
+  const p = patientBy(presetOrder?.patientId || patientId) || null;
   const inventory = S.data.inventory || [];
   const doctors = S.data.doctors || [];
 
@@ -9514,12 +9538,7 @@ function newHospitalDayOrderDialog(patientId = null, defaultResource = null, def
   formDialog('new-hospital-day-order', 'Nueva Indicación de Terapias Ambulatorias por Sesión',
     'Permite que el médico indique los insumos y dosis por sesión. Genera orden para enfermería y descuenta stock automáticamente.',
     `<div class="form-grid">
-      <div class="form-field">
-        <label>Paciente *</label>
-        <select name="patientId" class="input" required>
-          ${S.data.patients.map(pt => `<option value="${pt.id}" ${pt.id === p?.id ? 'selected' : ''}>${esc(nameOf(pt))} (DNI ${esc(pt.dni || '—')})</option>`).join('')}
-        </select>
-      </div>
+      ${patientSelect(p?.id || '', { full: true, selectId: 'hd-patientId' })}
       <div class="form-field">
         <label>Médico Prescriptor *</label>
         <select name="doctorId" class="input" required>
@@ -9859,8 +9878,21 @@ function paymentForm(patientId, defaultMovementType = 'INCOME') {
   const id = makeId();
   const isExp = defaultMovementType === 'EXPENSE';
   formDialog('payment',
-    isExp ? 'Registrar Egreso / Gasto Operativo' : 'Registrar Ingreso, Seña o Pago de Tratamiento',
+    isExp ? 'Registrar Egreso / Gasto Operativo' : 'Registrar Ingreso',
     'Categoriza los ingresos (señas, pagos totales de programa, cuotas o consultas) y egresos de la clínica.',
+    `<div class="form-field full" style="${isExp ? 'display:none;' : ''}background:#f0fdf4;border:1px solid #bbf7d0;border-radius:10px;padding:10px 12px">
+      <div class="between" style="flex-wrap:wrap;gap:8px">
+        <div>
+          <strong style="font-size:12.5px;color:#14532d;display:flex;align-items:center;gap:6px">${icon('spark', 14)} Cargar Comprobante / Ticket por Foto (IA)</strong>
+          <span class="tiny muted">Subí la foto de una transferencia, ticket o comprobante y la IA completa y registra el ingreso automáticamente.</span>
+        </div>
+        <label class="btn small primary" style="cursor:pointer;margin:0;background:#0d6e66">
+          ${icon('upload', 13)} Subir Imagen (IA)
+          <input type="file" id="pay-ai-photo-input" accept="image/*" style="display:none">
+        </label>
+      </div>
+      <div id="pay-ai-photo-status" class="tiny" style="margin-top:6px;color:#166534;display:none"></div>
+    </div>` +
     selectField('Tipo de Movimiento *', 'movementType', [
       ['INCOME', '↑ Ingreso (Seña, Pago Total de Tratamiento, Cuota o Consulta)'],
       ['EXPENSE', '↓ Egreso (Compra de Insumos/Fármacos, Honorarios o Gasto Operativo)']
@@ -9874,12 +9906,8 @@ function paymentForm(patientId, defaultMovementType = 'INCOME') {
       ['FEES', 'Egreso · Honorarios Profesionales'],
       ['OPERATING', 'Egreso · Gastos Operativos / Servicios de Clínica']
     ], isExp ? 'SUPPLIES' : 'DEPOSIT') +
-    `<div class="form-field full" id="pay-patient-wrap">
-      <label for="field-patientId">Paciente Asociado (Opcional en egresos generales)</label>
-      <select id="field-patientId" name="patientId">
-        <option value="">-- Sin paciente asociado (Gasto general / Proveedor) --</option>
-        ${(S.data?.patients || []).map(p => `<option value="${esc(p.id)}" ${p.id === (patientId || S.selectedPatient || (!isExp ? S.data?.patients?.[0]?.id : '')) ? 'selected' : ''}>${esc(nameOf(p))} (DNI ${esc(p.dni || '—')})</option>`).join('')}
-      </select>
+    `<div class="form-field full" id="pay-patient-wrap" style="padding:0;border:0">
+      ${patientSelect(patientId || '', { required: false, emptyLabel: '-- Sin paciente asociado (Gasto general / Proveedor) --', label: 'Paciente Asociado (Opcional en egresos generales)', full: false })}
     </div>` +
     field('Importe en ARS *', 'amount', 'number', '', 'required min="0.01" max="50000000" step="0.01" placeholder="Ej: 150000"') +
     selectField('Medio de Pago', 'method', [['TRANSFERENCIA', 'Transferencia bancaria'], ['EFECTIVO', 'Efectivo en recepción'], ['NO_FACTURABLE', 'No facturable / Sin comprobante'], ['TARJETA', 'Tarjeta de débito / crédito'], ['MERCADOPAGO', 'Mercado Pago / QR'], ['OTRO', 'Otro']]) +
@@ -9905,6 +9933,42 @@ function paymentForm(patientId, defaultMovementType = 'INCOME') {
     const invCb = $('#field-issueInvoice');
     const unlockWrap = $('#pay-cash-unlock-wrap');
     const unlockCb = $('#field-cashInvoiceOpt');
+
+    $('#pay-ai-photo-input')?.addEventListener('change', async (ev) => {
+      const file = ev.target.files?.[0];
+      if (!file) return;
+      const st = $('#pay-ai-photo-status');
+      if (st) { st.style.display = 'block'; st.textContent = 'Analizando comprobante con IA...'; }
+      try {
+        const { base64 } = await fileToBase64(file);
+        const res = await api('/api/copilot/vision', 'POST', {
+          imageBase64: base64,
+          mimeType: file.type || 'image/jpeg',
+          prompt: 'Extraé los datos de este comprobante de transferencia, pago o ticket. Devolvé SOLO JSON con: {"patientName":"...","dni":"...","amount":50000,"method":"TRANSFERENCIA|EFECTIVO|TARJETA|MERCADOPAGO","category":"DEPOSIT|FULL_PAYMENT|INSTALLMENT|CONSULTATION","reference":"..."}'
+        });
+        const match = String(res?.answer || '').match(/\{[\s\S]*\}/);
+        if (!match) throw Error('La IA no pudo extraer los datos del comprobante.');
+        const pData = JSON.parse(match[0]);
+        const matchedPat = (S.data?.patients || []).find(p =>
+          (pData.dni && p.dni && String(p.dni).includes(String(pData.dni).replace(/\D/g, ''))) ||
+          (pData.patientName && nameOf(p).toLowerCase().includes(String(pData.patientName).toLowerCase().split(' ')[0]))
+        );
+        if (matchedPat && $('#field-patientId')) $('#field-patientId').value = matchedPat.id;
+        if (pData.amount && $('#field-amount')) $('#field-amount').value = Number(pData.amount);
+        if (pData.method && methodSel && ['TRANSFERENCIA', 'EFECTIVO', 'TARJETA', 'MERCADOPAGO', 'OTRO'].includes(pData.method)) {
+          methodSel.value = pData.method;
+        }
+        if (pData.category && catSel && ['DEPOSIT', 'FULL_PAYMENT', 'INSTALLMENT', 'CONSULTATION'].includes(pData.category)) {
+          catSel.value = pData.category;
+        }
+        if (pData.reference && $('#field-reference')) $('#field-reference').value = pData.reference;
+        if (st) st.textContent = `✓ Datos extraídos por IA${matchedPat ? ` · Paciente: ${nameOf(matchedPat)}` : ''}. Revisá y confirmá el ingreso.`;
+        toast('Comprobante leído por IA.');
+      } catch (err) {
+        if (st) st.textContent = err.message || 'Error leyendo la imagen.';
+        toast(err.message || 'Error leyendo comprobante.', true);
+      }
+    });
 
     const syncInvoiceState = () => {
       const isIncome = (movSel?.value || 'INCOME') === 'INCOME';
@@ -11174,6 +11238,69 @@ async function executeAssistantAction(action) {
       toast(`Turno cancelado (${action.patientName || 'paciente'}).`);
       break;
     }
+    case 'create_invoice': {
+      const pat = (S.data?.patients || []).find(p => p.id === action.patientId) ||
+        (action.patientName ? (S.data?.patients || []).find(p => nameOf(p).toLowerCase().includes(String(action.patientName).toLowerCase())) : null);
+      await navigate('billing');
+      if (pat && Number(action.amount) > 0) {
+        try {
+          await api('/api/invoices', 'POST', {
+            patientId: pat.id,
+            concept: action.concept || 'Consulta / Tratamiento Médico',
+            amount: Number(action.amount),
+            invoiceType: action.invoiceType || 'C'
+          });
+          await refresh();
+          S.billingTab = 'invoices';
+          contentOnly();
+          toast(`Factura emitida por IA para ${nameOf(pat)}.`);
+          break;
+        } catch {}
+      }
+      invoiceForm(pat?.id || '');
+      if (action.concept && $('#field-concept')) $('#field-concept').value = action.concept;
+      if (action.amount && $('#field-amount')) $('#field-amount').value = action.amount;
+      break;
+    }
+    case 'create_quote': {
+      const pat = (S.data?.patients || []).find(p => p.id === action.patientId) ||
+        (action.patientName ? (S.data?.patients || []).find(p => nameOf(p).toLowerCase().includes(String(action.patientName).toLowerCase())) : null);
+      await navigate('billing');
+      quoteForm(pat?.id || null);
+      setTimeout(() => {
+        if (action.prompt && $('#quote-ai-prompt')) $('#quote-ai-prompt').value = action.prompt;
+        if (pat && action.prompt) $('#btn-ai-quote-memory')?.click();
+      }, 90);
+      break;
+    }
+    case 'create_payment': {
+      const pat = (S.data?.patients || []).find(p => p.id === action.patientId) ||
+        (action.patientName ? (S.data?.patients || []).find(p => nameOf(p).toLowerCase().includes(String(action.patientName).toLowerCase())) : null);
+      await navigate('billing');
+      if (Number(action.amount) > 0) {
+        await api('/api/payments', 'POST', {
+          movementType: 'INCOME',
+          category: 'CONSULTATION',
+          patientId: pat?.id || '',
+          amount: Number(action.amount),
+          method: action.method || 'TRANSFERENCIA',
+          reference: action.reference || 'Registrado por Asistente IA'
+        });
+        await refresh();
+        contentOnly();
+        toast(`Ingreso registrado por IA${pat ? ` (${nameOf(pat)})` : ''}.`);
+      } else {
+        paymentForm(pat?.id || '');
+      }
+      break;
+    }
+    case 'create_hospital_day_order': {
+      const pat = (S.data?.patients || []).find(p => p.id === action.patientId) ||
+        (action.patientName ? (S.data?.patients || []).find(p => nameOf(p).toLowerCase().includes(String(action.patientName).toLowerCase())) : null);
+      await navigate('hospitalDay');
+      newHospitalDayOrderDialog(pat?.id || null);
+      break;
+    }
   }
 }
 
@@ -11789,7 +11916,13 @@ document.addEventListener('click', async e => {
         loginPage();
         break;
       }
-      case 'menu': S.mobile = !S.mobile; render(); break;
+      case 'menu': {
+        S.mobile = !S.mobile;
+        const sb = $('.sidebar');
+        if (sb) sb.classList.toggle('open', S.mobile);
+        else render();
+        break;
+      }
       case 'nav-schedule': await navigate('schedule'); break;
       case 'toggle-agenda': {
         S.agendaCollapsed = !S.agendaCollapsed;
@@ -13275,6 +13408,21 @@ document.addEventListener('submit', async e => {
 });
 
 document.addEventListener('input', e => {
+  if (e.target.dataset.patientFilter) {
+    const targetId = e.target.dataset.patientFilter;
+    const sel = document.getElementById(targetId);
+    if (sel) {
+      const q = e.target.value.toLowerCase().trim();
+      const curVal = sel.value;
+      const patients = S.data?.patients || [];
+      const list = q ? patients.filter(pt => `${nameOf(pt)} ${pt.dni || ''}`.toLowerCase().includes(q)) : patients;
+      const firstOpt = sel.querySelector('option[value=""]');
+      const emptyLabel = firstOpt ? firstOpt.textContent : '-- Seleccionar paciente --';
+      sel.innerHTML = `<option value="">${esc(emptyLabel)}</option>` +
+        list.map(p => `<option value="${esc(p.id)}" ${p.id === curVal ? 'selected' : ''}>${esc(nameOf(p))} (DNI ${esc(p.dni || '—')})</option>`).join('');
+    }
+    return;
+  }
   if (e.target.dataset.input === 'record-patient-search') {
     const value = e.target.value, start = e.target.selectionStart;
     S.recordPatientSearch = value;
