@@ -1436,7 +1436,7 @@ async function supabaseApi(path, method = 'GET', body = null, headers = {}) {
       previous_hash: S.data?.records?.[0]?.hash || '0'.repeat(64),
       hash: 'sha256-' + makeId() + makeId(),
       ...(body.amendmentOf ? { amendment_of: body.amendmentOf } : {}),
-      created_at: nowIso
+      created_at: body.recordDate ? `${String(body.recordDate).slice(0, 10)}T12:00:00.000Z` : nowIso
     };
     const res = await fetch(`${SUPABASE_CONFIG.url}/rest/v1/records`, {
       method: 'POST',
@@ -1875,7 +1875,7 @@ async function supabaseApi(path, method = 'GET', body = null, headers = {}) {
       vitals: body.vitals || {},
       status: 'PENDING',
       notes: body.notes || '',
-      created_at: nowIso,
+      created_at: body.recordDate ? `${String(body.recordDate).slice(0, 10)}T12:00:00.000Z` : nowIso,
       updated_at: nowIso
     };
     const res = await fetch(`${SUPABASE_CONFIG.url}/rest/v1/medical_orders`, {
@@ -1981,7 +1981,7 @@ async function supabaseApi(path, method = 'GET', body = null, headers = {}) {
       author: nurseAuthor,
       previous_hash: S.data?.records?.[0]?.hash || '0'.repeat(64),
       hash: 'sha256-' + makeId() + makeId(),
-      created_at: nowIso
+      created_at: body.recordDate ? `${String(body.recordDate).slice(0, 10)}T12:00:00.000Z` : nowIso
     };
     await fetch(`${SUPABASE_CONFIG.url}/rest/v1/records`, {
       method: 'POST',
@@ -2058,7 +2058,7 @@ async function supabaseApi(path, method = 'GET', body = null, headers = {}) {
           birth_date: String(row.birthDate || row.fechaNacimiento || row.FechaNacimiento || '').trim() || null,
           status: 'ACTIVE',
           notes: String(row.notes || row.observaciones || 'Importado vía padrón CSV / Excel').trim(),
-          created_at: nowIso,
+          created_at: body.recordDate ? `${String(body.recordDate).slice(0, 10)}T12:00:00.000Z` : nowIso,
           updated_at: nowIso
         };
         const res = await fetch(`${SUPABASE_CONFIG.url}/rest/v1/patients`, {
@@ -2225,7 +2225,7 @@ async function supabaseApi(path, method = 'GET', body = null, headers = {}) {
       expiry_date: body.expiryDate || '',
       notes: body.notes || `${groupCat} - ${category}`,
       status: 'ACTIVE',
-      created_at: nowIso,
+      created_at: body.recordDate ? `${String(body.recordDate).slice(0, 10)}T12:00:00.000Z` : nowIso,
       updated_at: nowIso
     };
     const res = await fetch(`${SUPABASE_CONFIG.url}/rest/v1/inventory`, {
@@ -2256,7 +2256,7 @@ async function supabaseApi(path, method = 'GET', body = null, headers = {}) {
       expiry_date: body.expiryDate || '',
       notes: body.notes || '',
       status: 'ACTIVE',
-      created_at: nowIso,
+      created_at: body.recordDate ? `${String(body.recordDate).slice(0, 10)}T12:00:00.000Z` : nowIso,
       updated_at: nowIso
     };
     const res = await fetch(`${SUPABASE_CONFIG.url}/rest/v1/inventory`, {
@@ -2377,7 +2377,7 @@ async function supabaseApi(path, method = 'GET', body = null, headers = {}) {
       source: body.source || 'Web',
       interest: body.interest || '',
       status: 'NEW',
-      created_at: nowIso,
+      created_at: body.recordDate ? `${String(body.recordDate).slice(0, 10)}T12:00:00.000Z` : nowIso,
       updated_at: nowIso
     };
     const res = await fetch(`${SUPABASE_CONFIG.url}/rest/v1/leads`, {
@@ -2696,7 +2696,7 @@ Acciones válidas:
       coverage: 'Particular',
       status: 'ACTIVE',
       notes: `Convertido desde contacto (${lead.source || 'Web'}): ${lead.interest || ''}`,
-      created_at: nowIso,
+      created_at: body.recordDate ? `${String(body.recordDate).slice(0, 10)}T12:00:00.000Z` : nowIso,
       updated_at: nowIso
     };
     const patRes = await fetch(`${SUPABASE_CONFIG.url}/rest/v1/patients`, {
@@ -4356,7 +4356,15 @@ function patientsView() {
   const search = S.patientSearch.toLowerCase();
   const p = S.data.patients.filter(p => (!S.patientStatus || p.status === S.patientStatus) && [nameOf(p), p.dni, p.phone, p.email].some(x => x.toLowerCase().includes(search)));
   return heading('Directorio de Pacientes', 'Fichas integrales de pacientes, historial de atenciones y datos de cobertura.',
-    btn('Copiar Link Pre-Consulta', 'copy-preconsulta-link', 'link') + btn('Importar Pacientes (CSV / Excel)', 'open-patient-importer', 'upload') + btn('Exportar CSV', 'export-patients', 'download') + btn('Nuevo paciente', 'new-patient', 'plus', 'primary')
+    btn('Link Pre-Consulta', 'copy-preconsulta-link', 'link') +
+    `<details class="csv-dropdown" style="position:relative;display:inline-block">
+      <summary class="btn small" style="list-style:none;cursor:pointer;display:inline-flex;align-items:center;gap:6px">${icon('file', 13)} CSV / Padrón ▾</summary>
+      <div style="position:absolute;right:0;top:calc(100% + 4px);background:#fff;border:1px solid #d5e3d8;border-radius:10px;box-shadow:0 8px 24px rgba(0,0,0,0.12);padding:6px;min-width:190px;z-index:50;display:flex;flex-direction:column;gap:4px">
+        <button type="button" class="btn small ghost" data-action="open-patient-importer" style="justify-content:flex-start;width:100%">${icon('upload', 13)} Importar CSV / Excel</button>
+        <button type="button" class="btn small ghost" data-action="export-patients" style="justify-content:flex-start;width:100%">${icon('download', 13)} Exportar CSV</button>
+      </div>
+    </details>` +
+    btn('Nuevo paciente', 'new-patient', 'plus', 'primary')
   ) +
   `<section class="panel">
     <div class="toolbar">
@@ -5821,21 +5829,28 @@ function recordsView() {
         </div>
         ${(() => {
           const patOrders = (S.data?.medicalOrders || []).filter(o => o.patientId === p.id);
-          if (!patOrders.length) return '';
+          const contracted = Array.isArray(p.medicalHistory?.contractedSessions) ? p.medicalHistory.contractedSessions : [];
           const byTherapy = new Map();
+          for (const c of contracted) {
+            if (!c?.therapy) continue;
+            byTherapy.set(c.therapy, { done: Number(c.used || 0), total: Number(c.contracted || 0) });
+          }
           for (const o of patOrders) {
             const key = o.therapyType || o.resource || 'Terapia';
             const prev = byTherapy.get(key) || { done: 0, total: Number(o.totalSessions || 1) };
-            if (o.status === 'ADMINISTERED') prev.done += 1;
+            if (o.status === 'ADMINISTERED' && !contracted.some(c => c.therapy === key)) prev.done += 1;
             prev.total = Math.max(prev.total, Number(o.totalSessions || 1), prev.done);
             byTherapy.set(key, prev);
           }
-          return `<div style="padding:0 18px 10px;display:flex;gap:8px;flex-wrap:wrap;align-items:center">
-            <span class="tiny muted" style="font-weight:700">Sesiones / Terapias:</span>
-            ${Array.from(byTherapy.entries()).map(([k, v]) => {
-              const rem = Math.max(0, v.total - v.done);
-              return `<span class="badge ${rem === 0 ? 'green' : 'blue'}">${esc(k)}: ${v.done}/${v.total} realizadas · ${rem === 0 ? 'Completa' : `Faltan ${rem}`}</span>`;
-            }).join('')}
+          return `<div style="padding:0 18px 10px;display:flex;gap:8px;flex-wrap:wrap;align-items:center;justify-content:space-between">
+            <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center">
+              <span class="tiny muted" style="font-weight:700">Sesiones / Terapias:</span>
+              ${byTherapy.size ? Array.from(byTherapy.entries()).map(([k, v]) => {
+                const rem = Math.max(0, v.total - v.done);
+                return `<span class="badge ${rem === 0 ? 'green' : 'blue'}">${esc(k)}: ${v.done}/${v.total} · ${rem === 0 ? 'Completa' : `Faltan ${rem}`}</span>`;
+              }).join('') : '<span class="tiny muted">Sin sesiones asignadas aún</span>'}
+            </div>
+            <button type="button" class="btn small" data-action="open-patient-session-sheet" data-id="${p.id}">${icon('file', 12)} Seguimiento de Sesión</button>
           </div>`;
         })()}
         <!-- Copiloto Pre-Consulta -->
@@ -6888,16 +6903,18 @@ function selectField(label, name, options, selected = '', full = false) {
 }
 
 function patientSelect(selected = '', opts = {}) {
-  const { required = true, emptyLabel = '-- Seleccionar paciente --', label = 'Paciente *', full = true, selectId = 'field-patientId' } = opts;
+  const { required = true, emptyLabel = 'Buscar paciente por nombre, apellido o DNI...', label = 'Paciente *', full = true, selectId = 'field-patientId' } = opts;
   const selId = typeof selected === 'object' && selected ? selected.id : (selected || '');
   const patients = S.data?.patients || [];
-  return `<div class="form-field ${full ? 'full' : ''}">
-    <label for="${esc(selectId)}">${esc(label)}</label>
-    <input type="search" data-patient-filter="${esc(selectId)}" placeholder="Buscar paciente por nombre, apellido o DNI..." autocomplete="off" style="margin-bottom:6px">
-    <select id="${esc(selectId)}" name="patientId" ${required ? 'required' : ''}>
-      <option value="">${esc(emptyLabel)}</option>
-      ${patients.map(p => `<option value="${esc(p.id)}" ${p.id === selId ? 'selected' : ''}>${esc(nameOf(p))} (DNI ${esc(p.dni || '—')})</option>`).join('')}
-    </select>
+  const selPat = selId ? patients.find(p => p.id === selId) : null;
+  const displayVal = selPat ? `${nameOf(selPat)} (DNI ${selPat.dni || '—'})` : '';
+  return `<div class="form-field ${full ? 'full' : ''} patient-combo-wrap" style="position:relative">
+    <label for="${esc(selectId)}-search">${esc(label)}</label>
+    <input type="hidden" id="${esc(selectId)}" name="patientId" value="${esc(selId)}" ${required ? 'data-required-patient="1"' : ''}>
+    <div style="position:relative;display:flex;align-items:center">
+      <input type="search" id="${esc(selectId)}-search" class="patient-combo-input" data-combo-target="${esc(selectId)}" data-required="${required ? '1' : '0'}" value="${esc(displayVal)}" placeholder="${esc(emptyLabel)}" autocomplete="off" style="width:100%">
+    </div>
+    <div id="${esc(selectId)}-list" class="patient-combo-list" style="display:none;position:absolute;left:0;right:0;top:100%;margin-top:4px;max-height:220px;overflow-y:auto;background:#fff;border:1px solid #cbd5e1;border-radius:10px;box-shadow:0 10px 28px rgba(0,0,0,0.14);z-index:80"></div>
   </div>`;
 }
 
@@ -7110,7 +7127,10 @@ function appointmentForm(opts = {}) {
     area('Nota de agendamiento', 'notes', existing?.notes || opts.notes || '', 'maxlength="2000"');
 
   formDialog(existing ? 'reschedule' : 'appointment', existing ? 'Reprogramar Turno' : 'Agendar Turno', 'Coordinación de cita con validación horaria.', fields, existing ? 'Guardar reprogramación' : 'Confirmar turno', existing ? `data-id="${existing.id}"` : '');
-  if (existing) $('#field-patientId').disabled = true;
+  if (existing) {
+    if ($('#field-patientId')) $('#field-patientId').disabled = true;
+    if ($('#field-patientId-search')) $('#field-patientId-search').disabled = true;
+  }
 }
 
 function appointmentDetail(id) {
@@ -7204,11 +7224,11 @@ function patientDetail(id) {
     <div class="between">
       <h2>Historia Clínica Electrónica (${records.length})</h2>
       <div class="flex" style="gap:6px">
-        ${btn('Indicación a Enfermería', 'new-medical-order', 'activity', 'small', 'data-patient-id="' + id + '"')}
+        ${btn('Seguimiento Sesión', 'open-patient-session-sheet', 'activity', 'small', 'data-id="' + id + '"')}
         ${btn('Abrir evoluciones', 'open-patient-records', 'file', 'small', 'data-id="' + id + '"')}
       </div>
     </div>
-    <div class="dialog-actions">${btn('Cerrar', 'close-modal')}${btn('Indicación Enfermería', 'new-medical-order', 'activity', 'small', 'data-patient-id="' + id + '"')}${btn('Nuevo Presupuesto', 'new-quote', 'spark', 'small', 'data-patient-id="' + id + '"')}${btn('Registrar cobro', 'new-payment', 'wallet', 'primary', 'data-patient-id="' + id + '"')}</div>`,
+    <div class="dialog-actions">${btn('Cerrar', 'close-modal')}${btn('Indicación a Enfermería', 'new-medical-order', 'activity', 'small', 'data-patient-id="' + id + '"')}${btn('Presupuesto', 'new-quote', 'spark', 'small', 'data-patient-id="' + id + '"')}${btn('Registrar Ingreso', 'new-payment', 'wallet', 'primary', 'data-patient-id="' + id + '"')}</div>`,
     '', 'wide'
   );
 }
@@ -7228,6 +7248,7 @@ function recordForm(amendmentId = null) {
       ${getClinicProfile().templates.map(tpl => `<button type="button" class="omni-template-btn" data-template="${tpl.key}">${icon(tpl.icon || 'file', 12)} ${esc(tpl.label)}</button>`).join('')}
     </div>` +
     patientSelect(pid) +
+    field('Fecha de la Evolución *', 'recordDate', 'date', old?.createdAt ? String(old.createdAt).slice(0, 10) : dateKey(), 'required') +
     field('Diagnóstico / Tratamiento / Problema (Manual o rápido) *', 'problem', 'text', oldContent.problem || '', 'required autocomplete="off" placeholder="Escribí cualquier diagnóstico o elegí una opción rápida abajo..."', true) +
     `<div class="form-field full" style="margin-top:-6px">
       <div class="flex" style="gap:6px;flex-wrap:wrap">
@@ -7684,6 +7705,7 @@ function uploadStudyDialog(patientId = null) {
   const p = patientId ? patientBy(patientId) : (S.selectedPatient ? patientBy(S.selectedPatient) : S.data.patients[0]);
   formDialog('upload-study', 'Cargar Estudio, Laboratorio o Archivo Médico', `Paciente: ${nameOf(p)} · Historia Clínica Digital`,
     patientSelect(p?.id) +
+    field('Fecha del Estudio / Documento *', 'recordDate', 'date', dateKey(), 'required') +
     field('Título / Nombre del Estudio *', 'title', 'text', '', 'required maxlength="200" placeholder="Ej: Laboratorio Completo y Perfil Lipídico, Ecografía Abdominal..."') +
     selectField('Tipo de Documento', 'studyType', [
       ['LAB', 'Laboratorio / Análisis Bioquímico'],
@@ -9954,6 +9976,7 @@ function paymentForm(patientId, defaultMovementType = 'INCOME') {
           (pData.patientName && nameOf(p).toLowerCase().includes(String(pData.patientName).toLowerCase().split(' ')[0]))
         );
         if (matchedPat && $('#field-patientId')) $('#field-patientId').value = matchedPat.id;
+        if (matchedPat && $('#field-patientId-search')) $('#field-patientId-search').value = `${nameOf(matchedPat)} (DNI ${matchedPat.dni || '—'})`;
         if (pData.amount && $('#field-amount')) $('#field-amount').value = Number(pData.amount);
         if (pData.method && methodSel && ['TRANSFERENCIA', 'EFECTIVO', 'TARJETA', 'MERCADOPAGO', 'OTRO'].includes(pData.method)) {
           methodSel.value = pData.method;
@@ -10630,6 +10653,181 @@ function fileToBase64(file) {
     reader.onerror = reject;
     reader.readAsDataURL(file);
   });
+}
+
+async function deductContractedSession(patientId, therapyLabel) {
+  const pat = patientBy(patientId);
+  if (!pat || !therapyLabel) return;
+  const mh = pat.medicalHistory || {};
+  const list = Array.isArray(mh.contractedSessions) ? [...mh.contractedSessions] : [];
+  const norm = String(therapyLabel).toLowerCase();
+  const idx = list.findIndex(c => String(c.therapy || '').toLowerCase() === norm || norm.includes(String(c.therapy || '').toLowerCase()));
+  if (idx >= 0) {
+    list[idx] = { ...list[idx], used: Number(list[idx].used || 0) + 1, updatedAt: new Date().toISOString() };
+    await api(`/api/patients/${pat.id}/medical-history`, 'PATCH', { ...mh, contractedSessions: list }).catch(() => {});
+  }
+}
+
+function printSessionSheetDocument(patientId, sheetIndex) {
+  const pat = patientBy(patientId);
+  if (!pat) return toast('Paciente no encontrado.', true);
+  const sheets = Array.isArray(pat.medicalHistory?.sessionSheets) ? pat.medicalHistory.sessionSheets : [];
+  const s = sheets[sheetIndex] || {};
+  const win = window.open('', '_blank');
+  if (!win) return toast('Habilita las ventanas emergentes para imprimir.', true);
+  const row = (lbl, val) => `<tr><td class="lbl">${esc(lbl)}</td><td>${val || '&nbsp;'}</td></tr>`;
+  win.document.write(`<!doctype html><html lang="es"><head><meta charset="utf-8"><title>Seguimiento de Sesión · ${esc(nameOf(pat))}</title>
+  <style>
+    body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Arial,sans-serif;color:#1e293b;margin:0;padding:24px;background:#eef2f1;line-height:1.45}
+    .actions{max-width:820px;margin:0 auto 14px;display:flex;justify-content:space-between;align-items:center}
+    .btn{padding:10px 18px;border-radius:8px;border:none;background:#0d6e66;color:#fff;font-weight:700;cursor:pointer;font-size:13px}
+    .page{max-width:820px;margin:0 auto;background:#fff;padding:32px 42px 26px;border-top:5px solid #0d6e66;box-shadow:0 8px 28px rgba(13,110,102,0.08)}
+    .hdr{display:flex;justify-content:space-between;align-items:flex-start;border-bottom:2px solid #b8864b;padding-bottom:10px;margin-bottom:14px}
+    .hdr h1{margin:0;color:#0d6e66;font-size:18px;text-transform:uppercase;letter-spacing:.4px}
+    .hdr .sub{color:#b8864b;font-size:12.5px;font-weight:600;margin-top:2px}
+    .meta{display:flex;justify-content:space-between;font-size:12.5px;padding:8px 0;border-bottom:1.5px solid #0d6e66;margin-bottom:10px;gap:14px;flex-wrap:wrap}
+    table.t{width:100%;border-collapse:collapse;margin:10px 0 18px;font-size:12px}
+    table.t th{background:#0d6e66;color:#fff;text-align:left;padding:7px 10px;font-size:11.5px}
+    table.t td{padding:7px 10px;border-bottom:1px solid #cbd5e1;vertical-align:top}
+    table.t tr:nth-child(even) td{background:#f1f6f5}
+    table.t td.lbl{width:230px;font-weight:700;color:#1e293b}
+    .ev-title{color:#0d6e66;font-size:14px;font-weight:800;margin:14px 0 6px;border-bottom:1.5px solid #b8864b;padding-bottom:4px}
+    .ev-box{min-height:140px;white-space:pre-wrap;font-size:12.5px;line-height:1.7;border-bottom:1px solid #cbd5e1;padding:6px 0}
+    .sign{margin-top:36px;display:flex;justify-content:flex-end}
+    .sign-line{width:230px;border-top:1px solid #475569;padding-top:5px;text-align:center;font-size:11.5px;color:#334155}
+    .mattioli-doc-footer{margin-top:24px;padding-top:10px;border-top:1px solid #cbd5e1;text-align:center;font-size:10.5px;color:#64748b;line-height:1.5}
+    @media print{.actions{display:none}body{background:#fff;padding:0}.page{box-shadow:none;margin:0}}
+  </style></head><body>
+  <div class="actions">
+    <span style="font-size:12.5px;color:#475569;font-weight:600">Hoja de Seguimiento · ${esc(nameOf(pat))}</span>
+    <button class="btn" onclick="window.print()">Imprimir / Descargar PDF</button>
+  </div>
+  <div class="page">
+    <div class="hdr">
+      <div>
+        <h1>SEGUIMIENTO DE SESIÓN DE ${esc(String(s.therapy || 'SUEROTERAPIA').toUpperCase())}</h1>
+        <div class="sub">${isMattioliBrand() ? 'Dra. Maria Jose Mattioli' : esc(S.data?.workspace?.name || 'Clínica')}</div>
+      </div>
+      ${isMattioliBrand() ? MATTIOLI_MARK_IMG : ''}
+    </div>
+    <div class="meta">
+      <div><b>Paciente:</b> ${esc(nameOf(pat))}</div>
+      <div><b>DNI:</b> ${esc(pat.dni || '—')}</div>
+    </div>
+    <div class="meta" style="border-bottom:none;padding-top:0">
+      <div><b>Fecha:</b> ${esc(s.date || dateKey())}</div>
+      <div><b>Sesión n.º:</b> ${esc(s.sessionNumber || '—')}</div>
+      <div><b>Enfermero/a:</b> ${esc(s.nurseName || '—')}</div>
+    </div>
+    <table class="t">
+      <thead><tr><th>Parámetro</th><th>Registro</th></tr></thead>
+      <tbody>
+        ${row('Tensión arterial', `Antes: <b>${esc(s.taBefore || '______')}</b> &nbsp;·&nbsp; Al final (después de orinar): <b>${esc(s.taAfter || '______')}</b>`)}
+        ${row('Pulso', `Antes: <b>${esc(s.pulseBefore || '______')}</b> &nbsp;·&nbsp; Al final (después de orinar): <b>${esc(s.pulseAfter || '______')}</b>`)}
+        ${row('Saturación de oxígeno', `Antes: <b>${esc(s.spo2Before || '______')}</b>`)}
+        ${row('Temperatura', `Antes: <b>${esc(s.tempBefore || '______')}</b>`)}
+        ${row('Peso', `Antes: <b>${esc(s.weightBefore || '______')}</b>`)}
+        ${row('Circunferencia de la cintura', `Antes: <b>${esc(s.waistBefore || '______')}</b>`)}
+        ${row('Glucemia (sangre de la cámara del catéter)', `Al inicio, una vez realizada la punción: <b>${esc(s.glycemia || '______')}</b> &nbsp;·&nbsp; Horas desde la última ingesta: <b>${esc(s.fastingHours || '____')}</b>`)}
+        ${row('Cetonemia (sangre de la cámara del catéter)', `Al inicio, una vez realizada la punción: <b>${esc(s.ketonemia || '______')}</b>`)}
+        ${row('Hora de inicio / Hora de finalización Heel', `Inicio: <b>${esc(s.heelStart || '______')}</b> &nbsp;·&nbsp; Fin: <b>${esc(s.heelEnd || '______')}</b>`)}
+        ${row('Hora de inicio / Hora de finalización Vit C (1 y 2)', `Inicio: <b>${esc(s.vitcStart || '______')}</b> &nbsp;·&nbsp; Fin: <b>${esc(s.vitcEnd || '______')}</b>`)}
+      </tbody>
+    </table>
+    <div class="ev-title">Evolución</div>
+    <div class="ev-box">${esc(s.evolution || '')}</div>
+    <div class="sign"><div class="sign-line">Firma y sello del enfermero/a</div></div>
+    ${isMattioliBrand() ? MATTIOLI_FOOTER_HTML : `<div class="mattioli-doc-footer">${esc(S.data?.workspace?.name || 'Abundance Clinic OS')}</div>`}
+  </div></body></html>`);
+  win.document.close();
+}
+
+function openPatientSessionSheetDialog(patientId) {
+  const pat = patientBy(patientId);
+  if (!pat) return toast('Paciente no encontrado.', true);
+  const mh = pat.medicalHistory || {};
+  const contracted = Array.isArray(mh.contractedSessions) ? mh.contractedSessions : [];
+  const sheets = Array.isArray(mh.sessionSheets) ? mh.sessionSheets : [];
+
+  showModal(
+    `Sesiones & Seguimiento · ${nameOf(pat)}`,
+    `DNI ${pat.dni || '—'} · Control de sesiones contratadas y hoja de seguimiento de enfermería.`,
+    `<div class="stack" style="gap:14px">
+      <section style="border:1px solid #cce3d2;background:#f8fbf9;border-radius:10px;padding:12px">
+        <strong style="font-size:12.5px;color:#1b4c37;display:block;margin-bottom:8px">1. Sesiones Contratadas vs. Realizadas</strong>
+        <div class="flex" style="gap:6px;flex-wrap:wrap;margin-bottom:10px">
+          ${contracted.length ? contracted.map((c, idx) => {
+            const rem = Math.max(0, Number(c.contracted || 0) - Number(c.used || 0));
+            return `<span class="badge ${rem === 0 ? 'green' : 'blue'}" style="font-size:11.5px;padding:5px 9px">${esc(c.therapy)}: <b>${c.used || 0}</b>/${c.contracted} realizadas · Restan <b>${rem}</b> <button type="button" data-action="delete-contracted-session" data-pat="${pat.id}" data-idx="${idx}" style="margin-left:6px;background:none;border:0;cursor:pointer;color:inherit">✕</button></span>`;
+          }).join('') : '<span class="tiny muted">Todavía no asignaste paquetes de sesiones contratadas a este paciente.</span>'}
+        </div>
+        <form data-form="save-contracted-session" data-id="${pat.id}" class="flex" style="gap:8px;flex-wrap:wrap;align-items:flex-end">
+          <div style="flex:1;min-width:160px">
+            <label style="font-size:11px">Terapia / Servicio</label>
+            <select name="therapy" class="field-input" style="font-size:12px">
+              <option value="Sueroterapia">Sueroterapia</option>
+              <option value="Cámara Hiperbárica">Cámara Hiperbárica</option>
+              <option value="Fotobiomodulación">Fotobiomodulación</option>
+            </select>
+          </div>
+          <div style="width:110px">
+            <label style="font-size:11px">Contratadas</label>
+            <input type="number" name="contracted" value="10" min="1" max="200" class="field-input" style="font-size:12px" required>
+          </div>
+          <div style="width:95px">
+            <label style="font-size:11px">Realizadas</label>
+            <input type="number" name="used" value="0" min="0" max="200" class="field-input" style="font-size:12px" required>
+          </div>
+          <button type="submit" class="btn small primary">${icon('plus', 13)} Asignar</button>
+        </form>
+      </section>
+
+      <form data-form="save-session-sheet" data-id="${pat.id}" style="border:1px solid #e2e8e2;border-radius:10px;padding:12px;background:#fff">
+        <strong style="font-size:12.5px;color:#1b4c37;display:block;margin-bottom:8px">2. Nueva Hoja de Seguimiento de Sesión (Descuenta 1 sesión al guardar)</strong>
+        <div class="form-grid">
+          ${selectField('Terapia *', 'therapy', [['Sueroterapia', 'Sueroterapia'], ['Cámara Hiperbárica', 'Cámara Hiperbárica'], ['Fotobiomodulación', 'Fotobiomodulación']], 'Sueroterapia')}
+          ${field('Fecha *', 'date', 'date', dateKey(), 'required')}
+          ${field('Sesión n.º *', 'sessionNumber', 'number', String(sheets.length + 1), 'required min="1"')}
+          ${field('Enfermero/a *', 'nurseName', 'text', '', 'required placeholder="Nombre del enfermero/a"')}
+          ${field('TA Antes', 'taBefore', 'text', '', 'placeholder="120/80"')}
+          ${field('TA Al final (después de orinar)', 'taAfter', 'text', '', 'placeholder="115/75"')}
+          ${field('Pulso Antes', 'pulseBefore', 'text', '', 'placeholder="72 lpm"')}
+          ${field('Pulso Al final (después de orinar)', 'pulseAfter', 'text', '', 'placeholder="70 lpm"')}
+          ${field('Saturación O2 (Antes)', 'spo2Before', 'text', '', 'placeholder="98%"')}
+          ${field('Temperatura (Antes)', 'tempBefore', 'text', '', 'placeholder="36.5 °C"')}
+          ${field('Peso (Antes)', 'weightBefore', 'text', '', 'placeholder="kg"')}
+          ${field('Circunferencia cintura (Antes)', 'waistBefore', 'text', '', 'placeholder="cm"')}
+          ${field('Glucemia (catéter al inicio)', 'glycemia', 'text', '', 'placeholder="mg/dL"')}
+          ${field('Horas desde última ingesta', 'fastingHours', 'text', '', 'placeholder="hs"')}
+          ${field('Cetonemia (catéter al inicio)', 'ketonemia', 'text', '', 'placeholder="mmol/L"')}
+          ${field('Heel (Inicio / Fin)', 'heelRange', 'text', '', 'placeholder="10:00 / 10:20"')}
+          ${field('Vit C 1 y 2 (Inicio / Fin)', 'vitcRange', 'text', '', 'placeholder="10:25 / 11:25"', true)}
+          ${area('Evolución de la sesión', 'evolution', '', 'style="height:68px" placeholder="Tolerancia, observaciones de enfermería..."', true)}
+        </div>
+        <div style="margin-top:10px;display:flex;justify-content:flex-end">
+          <button type="submit" class="btn primary">${icon('check', 14)} Guardar Hoja & Descontar 1 Sesión</button>
+        </div>
+      </form>
+
+      ${sheets.length ? `<section style="border:1px solid #e2e8e2;border-radius:10px;padding:12px;background:#fff">
+        <strong style="font-size:12.5px;color:#1b4c37;display:block;margin-bottom:8px">3. Hojas de Seguimiento Guardadas (${sheets.length})</strong>
+        <div class="table-wrap"><table>
+          <thead><tr><th>Fecha</th><th>Terapia</th><th>Sesión N°</th><th>Enfermero/a</th><th>TA Antes/Fin</th><th></th></tr></thead>
+          <tbody>
+            ${sheets.map((s, idx) => `<tr>
+              <td>${esc(s.date)}</td>
+              <td><b>${esc(s.therapy)}</b></td>
+              <td>#${esc(s.sessionNumber)}</td>
+              <td>${esc(s.nurseName)}</td>
+              <td class="tiny">${esc(s.taBefore || '—')} / ${esc(s.taAfter || '—')}</td>
+              <td style="text-align:right"><button type="button" class="btn small" data-action="print-session-sheet" data-pat="${pat.id}" data-idx="${idx}">${icon('file', 12)} PDF</button></td>
+            </tr>`).join('')}
+          </tbody>
+        </table></div>
+      </section>` : ''}
+    </div>`,
+    '', 'wide'
+  );
 }
 
 function openInventoryAiImportDialog() {
@@ -12236,6 +12434,24 @@ document.addEventListener('click', async e => {
       case 'new-quote':
         quoteForm(el.dataset.patientId || null);
         break;
+      case 'open-patient-session-sheet':
+        openPatientSessionSheetDialog(id);
+        break;
+      case 'print-session-sheet':
+        printSessionSheetDocument(el.dataset.pat, Number(el.dataset.idx || 0));
+        break;
+      case 'delete-contracted-session': {
+        const pat = patientBy(el.dataset.pat);
+        if (!pat) break;
+        const mh = pat.medicalHistory || {};
+        const list = Array.isArray(mh.contractedSessions) ? [...mh.contractedSessions] : [];
+        list.splice(Number(el.dataset.idx), 1);
+        await api(`/api/patients/${pat.id}/medical-history`, 'PATCH', { ...mh, contractedSessions: list });
+        await refresh();
+        openPatientSessionSheetDialog(pat.id);
+        toast('Paquete de sesiones eliminado.');
+        break;
+      }
       case 'open-inventory-ai-import':
         openInventoryAiImportDialog();
         break;
@@ -12726,6 +12942,10 @@ document.addEventListener('submit', async e => {
   form.dataset.busy = '1';
 
   try {
+    const reqPatEl = form.querySelector('input[data-required-patient="1"]');
+    if (reqPatEl && !String(b.patientId || '').trim()) {
+      throw Error('Seleccioná un paciente de la lista.');
+    }
     if (kind === 'login') {
       const sessionObj = await api('/api/login', 'POST', b);
       if (!sessionObj?.user) throw Error('No se pudo iniciar sesión. Verifica tus credenciales.');
@@ -13375,6 +13595,7 @@ document.addEventListener('submit', async e => {
         let hrvTable = [];
         try { hrvTable = JSON.parse(b.hrvJson || '[]'); } catch {}
         const id = form.dataset.id;
+        const ord = (S.data?.medicalOrders || []).find(o => o.id === id);
         await api('/api/medical-orders/' + id + '/administer', 'POST', {
           vitals: {
             bloodPressure: b.bloodPressure,
@@ -13385,10 +13606,46 @@ document.addEventListener('submit', async e => {
           tolerance: b.tolerance,
           notes: b.notes || ''
         });
+        if (ord?.patientId) await deductContractedSession(ord.patientId, ord.therapyType || ord.resource);
         closeModal();
         await refresh();
         contentOnly();
         toast('¡Sesión finalizada! Insumos descontados y evolución de enfermería generada.');
+        return;
+      }
+      case 'save-contracted-session': {
+        const patId = form.dataset.id;
+        const pat = patientBy(patId);
+        if (!pat) break;
+        const mh = pat.medicalHistory || {};
+        const list = Array.isArray(mh.contractedSessions) ? [...mh.contractedSessions] : [];
+        const existingIdx = list.findIndex(c => c.therapy === b.therapy);
+        const item = { therapy: b.therapy, contracted: Number(b.contracted || 1), used: Number(b.used || 0), updatedAt: new Date().toISOString() };
+        if (existingIdx >= 0) list[existingIdx] = item;
+        else list.push(item);
+        await api(`/api/patients/${patId}/medical-history`, 'PATCH', { ...mh, contractedSessions: list });
+        await refresh();
+        openPatientSessionSheetDialog(patId);
+        toast(`Sesiones de ${b.therapy} asignadas al paciente.`);
+        return;
+      }
+      case 'save-session-sheet': {
+        const patId = form.dataset.id;
+        const pat = patientBy(patId);
+        if (!pat) break;
+        const [heelStart = '', heelEnd = ''] = String(b.heelRange || '').split('/').map(x => x.trim());
+        const [vitcStart = '', vitcEnd = ''] = String(b.vitcRange || '').split('/').map(x => x.trim());
+        const sheet = { ...b, heelStart, heelEnd, vitcStart, vitcEnd, createdAt: new Date().toISOString() };
+        const mh = pat.medicalHistory || {};
+        const sheets = Array.isArray(mh.sessionSheets) ? [sheet, ...mh.sessionSheets] : [sheet];
+        const list = Array.isArray(mh.contractedSessions) ? [...mh.contractedSessions] : [];
+        const norm = String(b.therapy || '').toLowerCase();
+        const cIdx = list.findIndex(c => String(c.therapy || '').toLowerCase() === norm);
+        if (cIdx >= 0) list[cIdx] = { ...list[cIdx], used: Number(list[cIdx].used || 0) + 1, updatedAt: new Date().toISOString() };
+        await api(`/api/patients/${patId}/medical-history`, 'PATCH', { ...mh, sessionSheets: sheets, contractedSessions: list });
+        await refresh();
+        openPatientSessionSheetDialog(patId);
+        toast('Hoja de seguimiento guardada y 1 sesión descontada.');
         return;
       }
     }
@@ -13407,20 +13664,60 @@ document.addEventListener('submit', async e => {
   }
 });
 
-document.addEventListener('input', e => {
-  if (e.target.dataset.patientFilter) {
-    const targetId = e.target.dataset.patientFilter;
-    const sel = document.getElementById(targetId);
-    if (sel) {
-      const q = e.target.value.toLowerCase().trim();
-      const curVal = sel.value;
-      const patients = S.data?.patients || [];
-      const list = q ? patients.filter(pt => `${nameOf(pt)} ${pt.dni || ''}`.toLowerCase().includes(q)) : patients;
-      const firstOpt = sel.querySelector('option[value=""]');
-      const emptyLabel = firstOpt ? firstOpt.textContent : '-- Seleccionar paciente --';
-      sel.innerHTML = `<option value="">${esc(emptyLabel)}</option>` +
-        list.map(p => `<option value="${esc(p.id)}" ${p.id === curVal ? 'selected' : ''}>${esc(nameOf(p))} (DNI ${esc(p.dni || '—')})</option>`).join('');
+function renderPatientComboList(inputEl) {
+  const targetId = inputEl?.dataset?.comboTarget;
+  if (!targetId) return;
+  const listEl = document.getElementById(`${targetId}-list`);
+  const hiddenEl = document.getElementById(targetId);
+  if (!listEl) return;
+  const q = String(inputEl.value || '').toLowerCase().trim();
+  const patients = S.data?.patients || [];
+  const matches = (q
+    ? patients.filter(pt => `${nameOf(pt)} ${pt.dni || ''} ${pt.phone || ''}`.toLowerCase().includes(q))
+    : patients
+  ).slice(0, 40);
+  listEl.innerHTML = matches.length
+    ? matches.map(pt => `<button type="button" class="patient-combo-opt" data-combo-pick="${esc(targetId)}" data-id="${esc(pt.id)}" data-label="${esc(`${nameOf(pt)} (DNI ${pt.dni || '—'})`)}" style="display:flex;justify-content:space-between;align-items:center;width:100%;text-align:left;padding:8px 12px;background:#fff;border:0;border-bottom:1px solid #f1f5f9;font-size:12.5px;cursor:pointer">
+        <span><b>${esc(nameOf(pt))}</b> <span class="tiny muted">· ${esc(pt.coverage || 'Particular')}</span></span>
+        <span class="mono tiny muted">DNI ${esc(pt.dni || '—')}</span>
+      </button>`).join('')
+    : '<div style="padding:10px 12px;font-size:12px;color:#64748b">No se encontraron pacientes.</div>';
+  listEl.style.display = 'block';
+  if (hiddenEl && !q) hiddenEl.value = '';
+}
+
+document.addEventListener('focusin', e => {
+  if (e.target?.classList?.contains('patient-combo-input')) {
+    renderPatientComboList(e.target);
+  }
+});
+
+document.addEventListener('click', e => {
+  const opt = e.target?.closest?.('[data-combo-pick]');
+  if (opt) {
+    const targetId = opt.dataset.comboPick;
+    const hiddenEl = document.getElementById(targetId);
+    const inputEl = document.getElementById(`${targetId}-search`);
+    const listEl = document.getElementById(`${targetId}-list`);
+    if (hiddenEl) {
+      hiddenEl.value = opt.dataset.id || '';
+      hiddenEl.dispatchEvent(new Event('change', { bubbles: true }));
     }
+    if (inputEl) inputEl.value = opt.dataset.label || '';
+    if (listEl) listEl.style.display = 'none';
+    return;
+  }
+  if (!e.target?.closest?.('.patient-combo-wrap')) {
+    document.querySelectorAll('.patient-combo-list').forEach(el => { el.style.display = 'none'; });
+  }
+});
+
+document.addEventListener('input', e => {
+  if (e.target?.classList?.contains('patient-combo-input')) {
+    const targetId = e.target.dataset.comboTarget;
+    const hiddenEl = document.getElementById(targetId);
+    if (hiddenEl) hiddenEl.value = '';
+    renderPatientComboList(e.target);
     return;
   }
   if (e.target.dataset.input === 'record-patient-search') {
@@ -13554,7 +13851,8 @@ document.addEventListener('drop', async e => {
 });
 
 document.addEventListener('keydown', e => {
-  if (e.key === '/' && !['INPUT', 'TEXTAREA', 'SELECT'].includes(e.target.tagName)) {
+  const isEditable = e.target?.isContentEditable || Boolean(e.target?.closest?.('[contenteditable="true"], input, textarea, select'));
+  if (e.key === '/' && !isEditable) {
     e.preventDefault();
     $('#global-search')?.focus();
   }
