@@ -2817,7 +2817,7 @@ function stat(title, value, ic, footer = '', highlight = false) {
   return `<div class="stat-card ${highlight ? 'highlight' : ''}"><div class="stat-top"><span>${esc(title)}</span><span class="stat-icon">${icon(ic, 15)}</span></div><div class="stat-number">${value}</div><div class="stat-bottom">${footer}</div></div>`;
 }
 
-const patientBy = id => S.data?.patients.find(p => p.id === id);
+const patientBy = id => { const pid = typeof id === 'object' && id ? id.id : id; return S.data?.patients.find(p => p.id === pid); };
 const doctorBy = id => S.data?.doctors.find(d => d.id === id);
 const activeDay = (date = S.data?.date || S.date) => (S.data?.appointments || []).filter(a => dateKey(a.startAt) === date && a.status !== 'CANCELLED').sort((a, b) => a.startAt.localeCompare(b.startAt));
 
@@ -4628,9 +4628,9 @@ function scheduleView() {
               const p = patientBy(a.patientId);
               const rec = getReceptionForAppt(a);
               const isRecOpen = S.expandedReceptionApptId === a.id;
-              return `<div class="slot-booking-wrap" style="margin-bottom:6px">
-                <div style="display:flex;align-items:center;gap:6px">
-                  <button class="slot-booking grow" data-action="appointment-detail" data-id="${a.id}">
+              return `<div class="slot-booking-wrap" style="margin-bottom:8px;border:1px solid #e2e8e2;border-radius:10px;padding:6px 8px;background:#fff">
+                <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+                  <button class="slot-booking grow" data-action="appointment-detail" data-id="${a.id}" style="border:0;background:transparent;padding:4px;margin:0">
                     ${avatar(nameOf(p))}
                     <span class="grow" style="text-align:left">
                       <span class="patient-name">${esc(nameOf(p))}</span>
@@ -4641,7 +4641,7 @@ function scheduleView() {
                     ${rec.arrived && a.status !== 'IN_PROGRESS' && a.status !== 'COMPLETED' ? '<span class="badge amber" style="margin-right:4px">Llegó · en recepción</span>' : ''}
                     ${badge(a.status)}
                   </button>
-                  <button type="button" class="btn small ${isRecOpen ? 'primary' : ''}" data-action="toggle-appt-reception" data-id="${a.id}" title="0. Recepción y cobro">${icon('wallet', 12)} Recepción</button>
+                  <button type="button" class="btn small ${isRecOpen ? 'primary' : ''}" data-action="toggle-appt-reception" data-id="${a.id}" title="0. Recepción y cobro">${icon('wallet', 12)} 0. Recepción y cobro</button>
                 </div>
                 ${isRecOpen ? renderApptReceptionPanel(a) : ''}
               </div>`;
@@ -7147,7 +7147,7 @@ function medicalHistoryDialog(id) {
 
 function consentDialog(patientId, defaultType = 'SURGERY') {
   const p = patientBy(patientId);
-  if (!p) return;
+  if (!p) return toast('Seleccioná un paciente primero para emitir el consentimiento.', true);
   const templates = {
     THERAPY: {
       title: 'Consentimiento Informado para Terapias Ambulatorias (Sueroterapia / Cámara / Láser)',
@@ -9862,6 +9862,8 @@ function buildJornadaDraft(p) {
     height: String(mh.integrativePlan?.importedPatientMeta?.talla_m || mh.vitals?.height || ''),
     weight: String(mh.integrativePlan?.importedPatientMeta?.peso_kg || mh.vitals?.weight || ''),
     waist: '',
+    diuresis: '',
+    catarsis: '',
     symptoms: { sleep: 5, energy: 5, digestion: 5, sweets: 5, bloating: 5, anxiety: 5 },
     vagal: { exercise: 5, restQuality: 5, stress: 5, giStatus: 5 },
     symptomNotes: '',
@@ -10033,32 +10035,50 @@ function renderJornadaWorkspace(p) {
       <strong style="text-align:right;color:#1b4c37" id="j-val-${group}-${key}">${Number(val ?? 5)}</strong>
     </div>`;
 
+  const summaryBox = (label, main, sub, tone = '#0d6e66') => `
+    <div style="border:1px solid #d5e3d8;border-radius:10px;padding:8px 11px;background:#f8fbf9;min-width:118px;flex:1 1 118px">
+      <div class="tiny muted" style="font-size:10.5px;margin-bottom:2px">${esc(label)}</div>
+      <div style="font-weight:800;font-size:13.5px;color:${tone};line-height:1.2">${esc(main)}</div>
+      ${sub ? `<div class="tiny muted" style="font-size:10.5px;margin-top:2px;line-height:1.25">${esc(sub)}</div>` : ''}
+    </div>`;
+
+  const alertItems = [];
+  if (mh.allergies) alertItems.push(`<b>Alergia:</b> ${esc(mh.allergies)}`);
+  if (mh.medications) alertItems.push(`<b>Medicación habitual:</b> ${esc(mh.medications)}`);
+  if (d.antidepressants === 'SI') alertItems.push(`<b>⚠ Antidepresivos / ansiolíticos:</b> Se marcó "Sí" — <b>5-OH triptófano</b> pasado a "No se pasa".`);
+  if (allergyItems.length) alertItems.push(`<b>⚠ Conflicto de alergia:</b> ${allergyItems.map(x => esc(x.activo)).join(', ')}`);
+  if (mh.integrativePlan?.puntosAtencion) alertItems.push(`<b>Protocolo:</b> ${esc(mh.integrativePlan.puntosAtencion)}`);
+
   return `
   <section class="panel" id="jornada-workspace" style="margin-bottom:22px;border-top:4px solid #0d6e66">
-    <div class="panel-header" style="flex-wrap:wrap;gap:12px">
-      <div>
-        <h2 style="margin:0;color:#0d6e66">Evolución de Jornada · ${esc(nameOf(p))}</h2>
-        <div class="tiny muted" style="margin-top:3px">DNI ${esc(p.dni || '—')} ${p.birthDate ? `· ${calcAge(p.birthDate)} años` : ''} · Peso ${esc(d.weight || '—')} kg · Talla ${esc(d.height || '—')} m · IMC ${bmi}</div>
+    <div class="panel-header" style="flex-wrap:wrap;gap:14px;align-items:flex-start">
+      <div class="flex" style="gap:12px;align-items:center;min-width:240px;flex:1 1 280px">
+        ${avatar(nameOf(p), 0)}
+        <div>
+          <div class="flex" style="gap:8px;align-items:center;flex-wrap:wrap">
+            <h2 style="margin:0;color:#0d6e66">${esc(nameOf(p))}</h2>
+            <span class="badge ${d.firstTime === 'SI' ? 'amber' : 'gray'}">1ª vez: ${d.firstTime === 'SI' ? 'Sí' : 'No'}</span>
+            <span class="badge ${d.paidDeposit === 'SI' ? 'green' : 'gray'}">Seña: ${d.paidDeposit === 'SI' ? `${d.currency} ${d.depositAmount || 0}` : 'No'}</span>
+          </div>
+          <div class="tiny muted" style="margin-top:3px">DNI ${esc(p.dni || '—')} ${p.birthDate ? `· ${calcAge(p.birthDate)} años` : ''} · Peso ${esc(d.weight || '—')} kg · Talla ${esc(d.height || '—')} m · IMC ${bmi}</div>
+        </div>
       </div>
-      <div class="flex" style="gap:6px;flex-wrap:wrap">
-        <span class="badge blue">Sueroterapia: Sesión ${counters.suero.current} de ${counters.suero.total || '?'} (Quedan ${counters.suero.remAfter})</span>
-        <span class="badge green">${esc(d.faseTitulo)}</span>
-        ${counters.camara.total ? `<span class="badge gray">Cámara: ${counters.camara.done}/${counters.camara.total}</span>` : ''}
-        ${counters.luz.total ? `<span class="badge gray">Luz: ${counters.luz.done}/${counters.luz.total}</span>` : ''}
-        <span class="badge ${d.firstTime === 'SI' ? 'amber' : 'gray'}">1ª vez: ${d.firstTime === 'SI' ? 'Sí' : 'No'}</span>
-        <span class="badge ${d.paidDeposit === 'SI' ? 'green' : 'gray'}">Seña: ${d.paidDeposit === 'SI' ? `${d.currency} ${d.depositAmount || 0}` : 'No'}</span>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;flex:2 1 460px">
+        ${summaryBox('Sueroterapia', `Sesión ${counters.suero.current} de ${counters.suero.total || '?'}`, `${counters.suero.done} hechas · quedan ${counters.suero.remAfter} después`, '#0d6e66')}
+        ${summaryBox('Fase', `Fase ${d.faseNumero}`, d.faseTitulo, '#1b4c37')}
+        ${summaryBox('Cámara', `${counters.camara.done} de ${counters.camara.total || 0}`, `quedan ${Math.max(0, (counters.camara.total || 0) - counters.camara.done)}`, '#1d4ed8')}
+        ${summaryBox('Luz', `${counters.luz.done} de ${counters.luz.total || 0}`, `quedan ${Math.max(0, (counters.luz.total || 0) - counters.luz.done)}`, '#9a7321')}
       </div>
     </div>
 
     <div class="panel-body stack" style="gap:14px">
-      <!-- Alertas Fijas -->
-      <div class="stack" style="gap:6px">
-        ${mh.allergies ? `<div style="padding:8px 12px;border-radius:8px;background:#fef2f2;border-left:4px solid #dc2626;color:#991b1b;font-size:12px"><b>⚠ Alergias / Intolerancias:</b> ${esc(mh.allergies)}</div>` : ''}
-        ${mh.medications ? `<div style="padding:8px 12px;border-radius:8px;background:#fef2f2;border-left:4px solid #dc2626;color:#991b1b;font-size:12px"><b>Medicación habitual:</b> ${esc(mh.medications)}</div>` : ''}
-        ${d.antidepressants === 'SI' ? `<div style="padding:8px 12px;border-radius:8px;background:#fef2f2;border-left:4px solid #dc2626;color:#991b1b;font-size:12px"><b>⚠ ALERTA ANTIDEPRESIVOS / ANSIOLÍTICOS:</b> Se marcó "Sí" — <b>5-OH triptófano</b> pasado automáticamente a "No se pasa".</div>` : ''}
-        ${allergyItems.length ? `<div style="padding:8px 12px;border-radius:8px;background:#fef2f2;border-left:4px solid #dc2626;color:#991b1b;font-size:12px"><b>⚠ CONFLICTO DE ALERGIA:</b> ${allergyItems.map(x => esc(x.activo)).join(', ')} coincide con alergias declaradas.</div>` : ''}
-        ${mh.integrativePlan?.puntosAtencion ? `<div style="padding:8px 12px;border-radius:8px;background:#fffbeb;border-left:4px solid #d97706;color:#92400e;font-size:12px"><b>Puntos de atención del protocolo:</b> ${esc(mh.integrativePlan.puntosAtencion)}</div>` : ''}
-      </div>
+      ${alertItems.length ? `
+      <div style="border:1px solid #fecaca;border-radius:10px;padding:10px 12px;background:#fef2f2">
+        <div style="font-weight:700;font-size:12px;color:#991b1b;margin-bottom:6px">Alertas</div>
+        <div class="stack" style="gap:5px">
+          ${alertItems.map(msg => `<div style="padding:6px 10px;border-radius:6px;background:#fff;border-left:3px solid #dc2626;color:#7f1d1d;font-size:12px">${msg}</div>`).join('')}
+        </div>
+      </div>` : ''}
 
       <!-- 0. Recepción y cobro -->
       <div style="border:1px solid #d5e3d8;border-radius:10px;padding:12px;background:#f8fbf9">
@@ -10106,6 +10126,8 @@ function renderJornadaWorkspace(p) {
             <div><label style="font-size:11px">Altura m</label><input type="number" step="0.01" data-j-field="height" value="${esc(d.height)}" class="field-input" placeholder="1.70"></div>
             <div><label style="font-size:11px">Peso kg ${[1,5,8].includes(d.sessionNumber) ? '*' : ''}</label><input type="number" step="0.1" data-j-field="weight" value="${esc(d.weight)}" class="field-input" placeholder="kg"></div>
             <div><label style="font-size:11px">Cintura cm ${[1,5,8].includes(d.sessionNumber) ? '*' : ''}</label><input type="number" step="0.5" data-j-field="waist" value="${esc(d.waist)}" class="field-input" placeholder="cm"></div>
+            <div><label style="font-size:11px">Diuresis</label><input type="text" data-j-field="diuresis" value="${esc(d.diuresis || '')}" class="field-input" placeholder="Texto libre"></div>
+            <div><label style="font-size:11px">Catarsis</label><input type="text" data-j-field="catarsis" value="${esc(d.catarsis || '')}" class="field-input" placeholder="Texto libre"></div>
           </div>
         </div>
 
@@ -10147,7 +10169,7 @@ function renderJornadaWorkspace(p) {
           </div>
           <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:8px">
             <select data-j-field="chbTolerance" class="field-input"><option value="Buena" ${d.chbTolerance === 'Buena' ? 'selected' : ''}>Buena</option><option value="Molestia en oídos" ${d.chbTolerance === 'Molestia en oídos' ? 'selected' : ''}>Molestia en oídos</option><option value="Ansiedad o claustrofobia" ${d.chbTolerance === 'Ansiedad o claustrofobia' ? 'selected' : ''}>Ansiedad / claustrofobia</option><option value="Se suspendió" ${d.chbTolerance === 'Se suspendió' ? 'selected' : ''}>Se suspendió</option></select>
-            <input type="text" data-j-field="chbNotes" value="${esc(d.chbNotes)}" class="field-input" placeholder="Observaciones cámara...">
+            <div class="flex" style="gap:4px"><input type="text" data-j-field="chbNotes" value="${esc(d.chbNotes)}" class="field-input grow" placeholder="Evolución de la jornada..."><button type="button" class="btn small" data-action="jornada-insert-template" data-field="chbNotes">+ Plantilla</button></div>
           </div>` : `<div class="tiny muted">Etapa cerrada (no se realizó cámara hoy).</div>`}
         </div>
 
@@ -10161,7 +10183,7 @@ function renderJornadaWorkspace(p) {
             <div><label style="font-size:11px">Fin *</label><input type="time" data-j-field="luzEnd" value="${esc(d.luzEnd)}" class="field-input"></div>
             <div><label style="font-size:11px">Minutos</label><input type="number" data-j-field="luzMinutes" value="${esc(d.luzMinutes)}" class="field-input"></div>
           </div>
-          <div style="margin-top:8px"><input type="text" data-j-field="luzNotes" value="${esc(d.luzNotes)}" class="field-input" placeholder="Observaciones fotobiomodulación..."></div>` : `<div class="tiny muted">Etapa cerrada (no se realizó fotobiomodulación hoy).</div>`}
+          <div style="margin-top:8px" class="flex" style="gap:4px"><input type="text" data-j-field="luzNotes" value="${esc(d.luzNotes)}" class="field-input grow" placeholder="Evolución de la jornada..."><button type="button" class="btn small" data-action="jornada-insert-template" data-field="luzNotes">+ Plantilla</button></div>` : `<div class="tiny muted">Etapa cerrada (no se realizó fotobiomodulación hoy).</div>`}
         </div>
       </div>
 
@@ -10216,35 +10238,45 @@ function renderJornadaWorkspace(p) {
         </table></div>
       </div>
 
-      <!-- 6. Insumos usados · pack sueroterapia -->
-      <div style="border:1px solid #e2e8e2;border-radius:10px;padding:12px;background:#fff">
-        <div class="between" style="margin-bottom:8px">
-          <strong style="color:#0d6e66;font-size:13px">6. Insumos Usados · Pack Sueroterapia (+ Ampollas de la fórmula · FEFO)</strong>
-          <button type="button" class="btn small" data-action="jornada-add-pack">${icon('plus', 12)} + Agregar insumo</button>
+      <!-- 6. Insumos usados · pack sueroterapia & 7. Cierre -->
+      <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:14px;align-items:start">
+        <div style="border:1px solid #e2e8e2;border-radius:10px;padding:12px;background:#fff">
+          <div class="between" style="margin-bottom:8px;flex-wrap:wrap;gap:6px">
+            <strong style="color:#0d6e66;font-size:13px">6. Insumos usados · pack sueroterapia</strong>
+            <button type="button" class="btn small" data-action="jornada-add-pack">${icon('plus', 12)} Agregar insumo</button>
+          </div>
+          <div class="table-wrap"><table class="clinical-table" style="font-size:12px">
+            <thead><tr><th>Insumo</th><th style="width:76px">Cantidad</th></tr></thead>
+            <tbody>
+              ${d.packItems.map((pk, idx) => `<tr>
+                <td style="font-weight:600">${esc(pk.name)}</td>
+                <td><input type="number" min="0" data-j-pack="${idx}" value="${Number(pk.quantity || 0)}" style="width:62px;padding:3px 6px;font-size:12px"></td>
+              </tr>`).join('')}
+            </tbody>
+          </table></div>
         </div>
-        <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:8px;font-size:12px">
-          ${d.packItems.map((pk, idx) => `<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:6px 10px;border:1px solid #e2e8e2;border-radius:8px;background:#f8fbf9">
-            <span class="grow" style="font-weight:600">${esc(pk.name)}</span>
-            <input type="number" min="0" data-j-pack="${idx}" value="${Number(pk.quantity || 0)}" style="width:58px;padding:3px 6px;font-size:12px">
-          </div>`).join('')}
-        </div>
-      </div>
 
-      <!-- 7. Cierre -->
-      <div style="border:1px solid #cce3d2;border-radius:10px;padding:12px;background:#f8fbf9">
-        <strong style="color:#0d6e66;font-size:13px;display:block;margin-bottom:8px">7. Cierre de Jornada</strong>
-        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:8px;font-size:12px;margin-bottom:10px">
-          <div><label style="font-size:11px">TA sistólica final *</label><input type="number" data-j-field="taEndSys" value="${esc(d.taEndSys)}" class="field-input" placeholder="115"></div>
-          <div><label style="font-size:11px">TA diastólica final *</label><input type="number" data-j-field="taEndDia" value="${esc(d.taEndDia)}" class="field-input" placeholder="75"></div>
-          <div><label style="font-size:11px">Pulso final *</label><input type="number" data-j-field="pulseEnd" value="${esc(d.pulseEnd)}" class="field-input" placeholder="70"></div>
-          <div><label style="font-size:11px">Enfermera *</label><select data-j-field="nurse" class="field-input"><option value="Mariel Laguzzi" ${d.nurse === 'Mariel Laguzzi' ? 'selected' : ''}>Mariel Laguzzi</option><option value="Dolores Lencina" ${d.nurse === 'Dolores Lencina' ? 'selected' : ''}>Dolores Lencina</option><option value="Catalina González" ${d.nurse === 'Catalina González' ? 'selected' : ''}>Catalina González</option></select></div>
-        </div>
-        <textarea data-j-field="evolutionNotes" rows="3" class="field-input" style="width:100%" placeholder="Evolución libre de la jornada...">${esc(d.evolutionNotes)}</textarea>
-        <div id="jornada-missing-wrap">${missing.length ? `<div style="margin-top:10px;padding:10px 12px;border-radius:8px;background:#fef2f2;border:1px solid #fecaca;color:#991b1b;font-size:12px">
-          <b>Antes de guardar falta (${missing.length}):</b> ${missing.map(m => esc(m)).join(' · ')}
-        </div>` : `<div style="margin-top:10px;padding:8px 12px;border-radius:8px;background:#ecfdf5;border:1px solid #a7f3d0;color:#065f46;font-size:12px"><b>✓ Jornada completa y validada lista para guardar.</b></div>`}</div>
-        <div style="margin-top:12px;display:flex;justify-content:flex-end">
-          <button type="button" class="btn primary" data-action="jornada-save" data-id="${p.id}">${icon('check', 14)} Guardar evolución · descuenta 1 sesión de cada terapia hecha</button>
+        <div style="border:1px solid #cce3d2;border-radius:10px;padding:12px;background:#f8fbf9">
+          <div class="between" style="margin-bottom:8px;flex-wrap:wrap;gap:6px">
+            <strong style="color:#0d6e66;font-size:13px">7. Cierre</strong>
+            <button type="button" class="btn small" data-action="jornada-insert-template" data-field="evolutionNotes">+ Plantilla</button>
+          </div>
+          <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:8px;font-size:12px;margin-bottom:8px">
+            <div><label style="font-size:11px">TA sistólica final *</label><input type="number" data-j-field="taEndSys" value="${esc(d.taEndSys)}" class="field-input" placeholder="115"></div>
+            <div><label style="font-size:11px">TA diastólica final *</label><input type="number" data-j-field="taEndDia" value="${esc(d.taEndDia)}" class="field-input" placeholder="75"></div>
+            <div><label style="font-size:11px">Pulso final *</label><input type="number" data-j-field="pulseEnd" value="${esc(d.pulseEnd)}" class="field-input" placeholder="70"></div>
+          </div>
+          <div style="margin-bottom:8px;font-size:12px">
+            <label style="font-size:11px">Enfermera *</label>
+            <select data-j-field="nurse" class="field-input"><option value="Mariel Laguzzi" ${d.nurse === 'Mariel Laguzzi' ? 'selected' : ''}>Mariel Laguzzi</option><option value="Dolores Lencina" ${d.nurse === 'Dolores Lencina' ? 'selected' : ''}>Dolores Lencina</option><option value="Catalina González" ${d.nurse === 'Catalina González' ? 'selected' : ''}>Catalina González</option></select>
+          </div>
+          <textarea data-j-field="evolutionNotes" rows="3" class="field-input" style="width:100%" placeholder="Evolución de la jornada...">${esc(d.evolutionNotes)}</textarea>
+          <div id="jornada-missing-wrap">${missing.length ? `<div style="margin-top:10px;padding:10px 12px;border-radius:8px;background:#fef2f2;border:1px solid #fecaca;color:#991b1b;font-size:12px">
+            <b>Antes de guardar falta (${missing.length}):</b> ${missing.map(m => esc(m)).join(' · ')}
+          </div>` : `<div style="margin-top:10px;padding:8px 12px;border-radius:8px;background:#ecfdf5;border:1px solid #a7f3d0;color:#065f46;font-size:12px"><b>✓ Jornada completa y validada lista para guardar.</b></div>`}</div>
+          <div style="margin-top:12px;display:flex;justify-content:flex-end">
+            <button type="button" class="btn primary" data-action="jornada-save" data-id="${p.id}" style="width:100%;justify-content:center">${icon('check', 14)} Guardar evolución · descuenta 1 sesión de cada terapia hecha</button>
+          </div>
         </div>
       </div>
     </div>
@@ -10282,11 +10314,11 @@ function hospitalDayView() {
   const activePat = selId ? (d?.patients || []).find(pt => pt.id === selId) : null;
 
   return heading('Terapias Ambulatorias',
-    'Evolución de jornada integrada (recepción, cámara, suero, luz, Polar H10, insumos FEFO) y seguimiento de sesiones por paciente.',
+    '',
     `<div class="flex" style="gap:8px;flex-wrap:wrap">
-      <button class="btn" data-action="new-therapy-consent">${icon('shield', 14)} Consentimiento Digital</button>
-      <button class="btn" data-action="config-ambulatory-resources">${icon('settings', 14)} Configurar Servicios</button>
-      <button class="btn primary" data-action="new-hospital-day-order">${icon('plus', 14)} Nuevo Turno / Sesión</button>
+      <button type="button" class="btn" data-action="new-therapy-consent" data-patient-id="${activePat?.id || ''}">${icon('shield', 14)} Consentimiento Digital</button>
+      <button type="button" class="btn" data-action="config-ambulatory-resources">${icon('settings', 14)} Configurar Servicios</button>
+      <button type="button" class="btn primary" data-action="new-hospital-day-order">${icon('plus', 14)} Nuevo Turno / Sesión</button>
     </div>`
   ) + `
   <section class="panel allow-overflow" style="margin-bottom:18px;padding:14px 18px;position:relative;z-index:30">
@@ -10294,7 +10326,10 @@ function hospitalDayView() {
       <div style="flex:1;min-width:260px">
         ${patientSelect(activePat?.id || '', { required: false, label: 'Seleccionar Paciente para Evolución de Jornada', emptyLabel: 'Buscar paciente por nombre, apellido o DNI...', selectId: 'jornada-patientId' })}
       </div>
-      ${activePat ? `<button type="button" class="btn small" data-action="open-patient-hce" data-id="${activePat.id}">${icon('file', 13)} Abrir HCE / Protocolo</button>` : ''}
+      ${activePat ? `
+        <button type="button" class="btn small" data-action="clear-jornada-patient" title="Volver / Cambiar paciente (Esc)">← Cambiar paciente (Esc)</button>
+        <button type="button" class="btn small" data-action="open-patient-hce" data-id="${activePat.id}">${icon('file', 13)} Abrir HCE / Protocolo</button>
+      ` : ''}
     </div>
   </section>
   ${activePat ? renderJornadaWorkspace(activePat) : ''}
@@ -13703,9 +13738,27 @@ document.addEventListener('click', async e => {
       case 'new-consent': consentDialog(el.dataset.patientId || S.selectedPatient); break;
       case 'new-therapy-consent': {
         const activeOrder = (S.data?.medicalOrders || []).find(o => o.status === 'IN_PROGRESS' || o.status === 'PENDING');
-        const patId = el.dataset.patientId || activeOrder?.patientId || S.selectedPatient || S.data?.patients?.[0]?.id;
-        if (!patId) { toast('Registrá un paciente primero.', true); break; }
+        const selPid = typeof S.selectedPatient === 'object' && S.selectedPatient ? S.selectedPatient.id : S.selectedPatient;
+        const patId = el.dataset.patientId || selPid || activeOrder?.patientId || S.data?.patients?.[0]?.id;
+        if (!patId) { toast('Seleccioná o registrá un paciente primero.', true); break; }
         consentDialog(patId, 'THERAPY');
+        break;
+      }
+      case 'clear-jornada-patient': {
+        S.selectedPatient = null;
+        S.jornadaDraft = null;
+        contentOnly();
+        setTimeout(() => $('#jornada-patientId-search')?.focus(), 30);
+        break;
+      }
+      case 'jornada-insert-template': {
+        const p = patientBy(S.selectedPatient);
+        const d = getActiveJornadaDraft(p);
+        if (!d) break;
+        const f = el.dataset.field || 'evolutionNotes';
+        const tpl = 'Paciente tolera adecuadamente el procedimiento sin eventos adversos. Signos vitales estables al egreso. Se indican pautas de alarma e hidratación.';
+        d[f] = d[f] ? `${d[f]}\n${tpl}` : tpl;
+        contentOnly();
         break;
       }
       case 'print-consent': printConsentDocument(id); break;
@@ -15516,15 +15569,26 @@ document.addEventListener('keydown', (e) => {
     closeModal();
     return;
   }
+  document.querySelectorAll('.patient-combo-list').forEach(el => { el.style.display = 'none'; });
   if (S.view === 'records' && (S.selectedPatient || S.patientPickerOpen || S.recordPatientSearch)) {
     S.selectedPatient = null;
     S.patientPickerOpen = false;
     S.recordPatientSearch = '';
     contentOnly();
-  }
-  if (S.view === 'specialty' && (S.selectedPatient || S.specialtyPatientSearch)) {
+  } else if (S.view === 'specialty' && (S.selectedPatient || S.specialtyPatientSearch)) {
     S.selectedPatient = null;
     S.specialtyPatientSearch = '';
+    contentOnly();
+  } else if (S.view === 'hospitalDay' && (S.selectedPatient || S.jornadaDraft)) {
+    S.selectedPatient = null;
+    S.jornadaDraft = null;
+    contentOnly();
+    setTimeout(() => $('#jornada-patientId-search')?.focus(), 30);
+  } else if (S.view === 'schedule' && S.expandedReceptionApptId) {
+    S.expandedReceptionApptId = null;
+    contentOnly();
+  } else if (S.view === 'patients' && S.patientSearch) {
+    S.patientSearch = '';
     contentOnly();
   }
 });
