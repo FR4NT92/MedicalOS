@@ -2809,8 +2809,8 @@ function btn(label, action, ic = '', cls = '', data = '') {
   return `<button class="btn ${cls}" data-action="${action}" ${data}>${ic ? icon(ic, 15) : ''}${esc(label)}</button>`;
 }
 
-function heading(title, description, actions = '', eyebrow = 'ABUNDANCE · CLINIC OS') {
-  return `<div class="page-heading"><div><div class="eyebrow">${eyebrow}</div><h1>${esc(title)}</h1>${description ? `<p>${esc(description)}</p>` : ''}</div>${actions ? `<div class="actions">${actions}</div>` : ''}</div>`;
+function heading(title, description, actions = '', eyebrow = '') {
+  return `<div class="page-heading"><div><h1>${esc(title)}</h1></div>${actions ? `<div class="actions">${actions}</div>` : ''}</div>`;
 }
 
 function stat(title, value, ic, footer = '', highlight = false) {
@@ -5863,15 +5863,12 @@ function recordsView() {
             prev.total = Math.max(prev.total, Number(o.totalSessions || 1), prev.done);
             byTherapy.set(key, prev);
           }
-          return `<div style="padding:0 18px 10px;display:flex;gap:8px;flex-wrap:wrap;align-items:center;justify-content:space-between">
-            <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center">
-              <span class="tiny muted" style="font-weight:700">Sesiones / Terapias:</span>
-              ${byTherapy.size ? Array.from(byTherapy.entries()).map(([k, v]) => {
-                const rem = Math.max(0, v.total - v.done);
-                return `<span class="badge ${rem === 0 ? 'green' : 'blue'}">${esc(k)}: ${v.done}/${v.total} · ${rem === 0 ? 'Completa' : `Faltan ${rem}`}</span>`;
-              }).join('') : '<span class="tiny muted">Sin sesiones asignadas aún</span>'}
-            </div>
-            <button type="button" class="btn small" data-action="open-patient-session-sheet" data-id="${p.id}">${icon('file', 12)} Seguimiento de Sesión</button>
+          return `<div style="padding:0 18px 10px;display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+            <span class="tiny muted" style="font-weight:700">Sesiones / Terapias:</span>
+            ${byTherapy.size ? Array.from(byTherapy.entries()).map(([k, v]) => {
+              const rem = Math.max(0, v.total - v.done);
+              return `<span class="badge ${rem === 0 ? 'green' : 'blue'}">${esc(k)}: ${v.done}/${v.total} · ${rem === 0 ? 'Completa' : `Faltan ${rem}`}</span>`;
+            }).join('') : '<span class="tiny muted">Sin sesiones asignadas aún</span>'}
           </div>`;
         })()}
         <!-- Copiloto Pre-Consulta -->
@@ -7246,7 +7243,6 @@ function patientDetail(id) {
     <div class="between">
       <h2>Historia Clínica Electrónica (${records.length})</h2>
       <div class="flex" style="gap:6px">
-        ${btn('Seguimiento Sesión', 'open-patient-session-sheet', 'activity', 'small', 'data-id="' + id + '"')}
         ${btn('Abrir evoluciones', 'open-patient-records', 'file', 'small', 'data-id="' + id + '"')}
       </div>
     </div>
@@ -9737,8 +9733,11 @@ function getJornadaMissingItems(d) {
     if (sd < 0 || sd > 500) missing.push(`Polar ${label}: SDNN fuera de rango (0-500)`);
     if (pnn !== null && (pnn < 0 || pnn > 100)) missing.push(`Polar ${label}: pNN50 fuera de rango (0-100)`);
   };
-  checkPolarRow(d.polarRows.find(r => r.momento === 'Inicio'), 'Inicio');
-  checkPolarRow(d.polarRows.find(r => r.momento === 'Final'), 'Final');
+  const hasActiveSuero = allItems.some(it => it.status !== 'SKIPPED');
+  if (hasActiveSuero) {
+    checkPolarRow(d.polarRows.find(r => r.momento === 'Inicio'), 'Inicio');
+    checkPolarRow(d.polarRows.find(r => r.momento === 'Final'), 'Final');
+  }
 
   if (!d.taEndSys || !d.taEndDia || !d.pulseEnd) missing.push('Cierre: TA sistólica/diastólica y Pulso al final');
   if (!String(d.nurse || '').trim()) missing.push('Cierre: Enfermera');
@@ -9851,7 +9850,7 @@ function renderJornadaWorkspace(p) {
           <div><label style="font-size:11px">¿Pagó seña?</label><select data-j-field="paidDeposit" class="field-input"><option value="NO" ${d.paidDeposit === 'NO' ? 'selected' : ''}>No</option><option value="SI" ${d.paidDeposit === 'SI' ? 'selected' : ''}>Sí</option></select></div>
           <div><label style="font-size:11px">Seña (${esc(d.currency)})</label><input type="number" data-j-field="depositAmount" value="${esc(d.depositAmount)}" class="field-input" placeholder="0"></div>
           <div><label style="font-size:11px">Total jornada</label><input type="number" data-j-field="totalAmount" value="${esc(d.totalAmount)}" class="field-input" placeholder="0"></div>
-          <div><label style="font-size:11px">Resta pagar</label><input type="text" readonly value="${esc(d.currency)} ${restaPagar.toLocaleString('es-AR')}" class="field-input" style="background:#eef2ef;font-weight:700"></div>
+          <div><label style="font-size:11px">Resta pagar</label><input type="text" id="jornada-resta-pagar" readonly value="${esc(d.currency)} ${restaPagar.toLocaleString('es-AR')}" class="field-input" style="background:#eef2ef;font-weight:700"></div>
           <div><label style="font-size:11px">Medio pago</label><select data-j-field="paymentMethod" class="field-input"><option value="EFECTIVO" ${d.paymentMethod === 'EFECTIVO' ? 'selected' : ''}>Efectivo</option><option value="TRANSFERENCIA" ${d.paymentMethod === 'TRANSFERENCIA' ? 'selected' : ''}>Transferencia</option><option value="MERCADOPAGO" ${d.paymentMethod === 'MERCADOPAGO' ? 'selected' : ''}>Mercado Pago</option><option value="TARJETA" ${d.paymentMethod === 'TARJETA' ? 'selected' : ''}>Tarjeta</option></select></div>
         </div>
       </div>
@@ -9865,7 +9864,7 @@ function renderJornadaWorkspace(p) {
         <div class="flex" style="gap:10px;flex-wrap:wrap;font-size:12px">
           <label style="margin:0">Llegada: <input type="time" data-j-field="attStart" value="${esc(d.attStart)}" style="padding:4px 6px"></label>
           <label style="margin:0">Retiro: <input type="time" data-j-field="attEnd" value="${esc(d.attEnd)}" style="padding:4px 6px"></label>
-          <span><b>Duración:</b> ${calcMinutesDiff(d.attStart, d.attEnd)}</span>
+          <span><b>Duración:</b> <span id="jornada-duration">${calcMinutesDiff(d.attStart, d.attEnd)}</span></span>
         </div>
       </div>
 
@@ -10019,9 +10018,9 @@ function renderJornadaWorkspace(p) {
           <div><label style="font-size:11px">Enfermera *</label><select data-j-field="nurse" class="field-input"><option value="Mariel Laguzzi" ${d.nurse === 'Mariel Laguzzi' ? 'selected' : ''}>Mariel Laguzzi</option><option value="Dolores Lencina" ${d.nurse === 'Dolores Lencina' ? 'selected' : ''}>Dolores Lencina</option><option value="Catalina González" ${d.nurse === 'Catalina González' ? 'selected' : ''}>Catalina González</option></select></div>
         </div>
         <textarea data-j-field="evolutionNotes" rows="3" class="field-input" style="width:100%" placeholder="Evolución libre de la jornada...">${esc(d.evolutionNotes)}</textarea>
-        ${missing.length ? `<div style="margin-top:10px;padding:10px 12px;border-radius:8px;background:#fef2f2;border:1px solid #fecaca;color:#991b1b;font-size:12px">
+        <div id="jornada-missing-wrap">${missing.length ? `<div style="margin-top:10px;padding:10px 12px;border-radius:8px;background:#fef2f2;border:1px solid #fecaca;color:#991b1b;font-size:12px">
           <b>Antes de guardar falta (${missing.length}):</b> ${missing.map(m => esc(m)).join(' · ')}
-        </div>` : `<div style="margin-top:10px;padding:8px 12px;border-radius:8px;background:#ecfdf5;border:1px solid #a7f3d0;color:#065f46;font-size:12px"><b>✓ Jornada completa y validada lista para guardar.</b></div>`}
+        </div>` : `<div style="margin-top:10px;padding:8px 12px;border-radius:8px;background:#ecfdf5;border:1px solid #a7f3d0;color:#065f46;font-size:12px"><b>✓ Jornada completa y validada lista para guardar.</b></div>`}</div>
         <div style="margin-top:12px;display:flex;justify-content:flex-end">
           <button type="button" class="btn primary" data-action="jornada-save" data-id="${p.id}">${icon('check', 14)} Guardar evolución · descuenta 1 sesión de cada terapia hecha</button>
         </div>
@@ -10068,7 +10067,7 @@ function hospitalDayView() {
       <button class="btn primary" data-action="new-hospital-day-order">${icon('plus', 14)} Nuevo Turno / Sesión</button>
     </div>`
   ) + `
-  <section class="panel" style="margin-bottom:18px;padding:14px 18px">
+  <section class="panel allow-overflow" style="margin-bottom:18px;padding:14px 18px;position:relative;z-index:30">
     <div style="display:flex;align-items:flex-end;gap:12px;flex-wrap:wrap">
       <div style="flex:1;min-width:260px">
         ${patientSelect(activePat?.id || '', { required: false, label: 'Seleccionar Paciente para Evolución de Jornada', emptyLabel: 'Buscar paciente por nombre, apellido o DNI...', selectId: 'jornada-patientId' })}
@@ -14545,13 +14544,14 @@ document.addEventListener('submit', async e => {
   }
 });
 
-function renderPatientComboList(inputEl) {
+function renderPatientComboList(inputEl, isFocusOpen = false) {
   const targetId = inputEl?.dataset?.comboTarget;
   if (!targetId) return;
   const listEl = document.getElementById(`${targetId}-list`);
   const hiddenEl = document.getElementById(targetId);
   if (!listEl) return;
-  const q = String(inputEl.value || '').toLowerCase().trim();
+  const rawVal = String(inputEl.value || '').trim();
+  const q = (isFocusOpen && hiddenEl?.value) ? '' : rawVal.toLowerCase();
   const patients = S.data?.patients || [];
   const matches = (q
     ? patients.filter(pt => `${nameOf(pt)} ${pt.dni || ''} ${pt.phone || ''}`.toLowerCase().includes(q))
@@ -14564,31 +14564,11 @@ function renderPatientComboList(inputEl) {
       </button>`).join('')
     : '<div style="padding:10px 12px;font-size:12px;color:#64748b">No se encontraron pacientes.</div>';
   listEl.style.display = 'block';
-  if (hiddenEl && !q) hiddenEl.value = '';
 }
 
 document.addEventListener('focusin', e => {
-  if (e.target?.dataset?.jSlider) {
-    const p = patientBy(typeof S.selectedPatient === 'string' ? S.selectedPatient : S.selectedPatient?.id);
-    const d = getActiveJornadaDraft(p);
-    if (d) {
-      const [grp, key] = e.target.dataset.jSlider.split('.');
-      if (d[grp]) d[grp][key] = Number(e.target.value);
-      const valEl = document.getElementById(`j-val-${grp}-${key}`);
-      if (valEl) valEl.textContent = e.target.value;
-    }
-    return;
-  }
-  if (e.target?.dataset?.jPack !== undefined) {
-    const p = patientBy(typeof S.selectedPatient === 'string' ? S.selectedPatient : S.selectedPatient?.id);
-    const d = getActiveJornadaDraft(p);
-    if (d && d.packItems[Number(e.target.dataset.jPack)]) {
-      d.packItems[Number(e.target.dataset.jPack)].quantity = Number(e.target.value || 0);
-    }
-    return;
-  }
   if (e.target?.classList?.contains('patient-combo-input')) {
-    renderPatientComboList(e.target);
+    renderPatientComboList(e.target, true);
   }
 });
 
@@ -14723,7 +14703,27 @@ document.addEventListener('change', async e => {
         }
         toast('⚠ Alerta: 5-OH triptófano pasado a "No se pasa" por uso de antidepresivos/ansiolíticos.', true);
       }
-      contentOnly();
+      const refreshJornadaBadges = () => {
+        const curMissing = getJornadaMissingItems(d);
+        const mWrap = document.getElementById('jornada-missing-wrap');
+        if (mWrap) {
+          mWrap.innerHTML = curMissing.length
+            ? `<div style="margin-top:10px;padding:10px 12px;border-radius:8px;background:#fef2f2;border:1px solid #fecaca;color:#991b1b;font-size:12px"><b>Antes de guardar falta (${curMissing.length}):</b> ${curMissing.map(m => esc(m)).join(' · ')}</div>`
+            : `<div style="margin-top:10px;padding:8px 12px;border-radius:8px;background:#ecfdf5;border:1px solid #a7f3d0;color:#065f46;font-size:12px"><b>✓ Jornada completa y validada lista para guardar.</b></div>`;
+        }
+        const restaEl = document.getElementById('jornada-resta-pagar');
+        if (restaEl) {
+          const rVal = Math.max(0, Number(d.totalAmount || 0) - (d.paidDeposit === 'SI' ? Number(d.depositAmount || 0) : 0));
+          restaEl.value = `${d.currency} ${rVal.toLocaleString('es-AR')}`;
+        }
+        const durEl = document.getElementById('jornada-duration');
+        if (durEl) durEl.textContent = calcMinutesDiff(d.attStart, d.attEnd);
+      };
+      if (['antidepressants', 'priorReaction', 'paidDeposit', 'firstTime'].includes(e.target.dataset.jField)) {
+        contentOnly();
+      } else {
+        refreshJornadaBadges();
+      }
     } else if (e.target.dataset.jCheck) {
       d[e.target.dataset.jCheck] = Boolean(e.target.checked);
       contentOnly();
