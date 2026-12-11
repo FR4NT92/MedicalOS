@@ -4467,16 +4467,16 @@ function renderApptReceptionPanel(a) {
     return `<button type="button" data-action="rec-toggle-field" data-id="${a.id}" data-field="${field}" data-value="${val}" style="flex:1;min-width:40px;padding:7px 10px;border-radius:8px;font-size:12px;font-weight:700;cursor:pointer;border:1px solid ${active ? '#1b4c37' : '#d5dfd8'};background:${active ? '#1b4c37' : '#fff'};color:${active ? '#fff' : '#1e293b'}">${label}</button>`;
   };
   return `
-  <div class="appt-reception-inline" style="margin-top:10px;padding:14px 16px;border-top:1px solid #ecd9c2;background:#fffcf8;text-align:left;border-radius:0 0 12px 12px">
+  <div class="appt-reception-inline" style="margin-top:10px;padding:14px 14px;border-top:1px solid #ecd9c2;background:#fffcf8;text-align:left;border-radius:0 0 12px 12px">
     <div class="between" style="margin-bottom:12px;gap:8px;flex-wrap:wrap">
       <div class="flex" style="gap:8px;align-items:center">
-        <span style="width:22px;height:22px;border-radius:50%;background:#b47b34;color:#fff;font-size:11.5px;font-weight:800;display:inline-flex;align-items:center;justify-content:center">0</span>
+        <span style="width:22px;height:22px;border-radius:50%;background:#b47b34;color:#fff;font-size:11.5px;font-weight:800;display:inline-flex;align-items:center;justify-content:center;flex-shrink:0">0</span>
         <strong style="color:#1e293b;font-size:13.5px">Recepción y cobro</strong>
       </div>
       <span style="padding:4px 10px;border-radius:999px;background:#fdf3e7;border:1px solid #f3d6b3;color:#9a5b13;font-size:11px;font-weight:600">Lo carga recepción · Nathassha</span>
     </div>
-    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px;font-size:12px;align-items:end;margin-bottom:12px">
-      <div><label style="font-size:11px;color:#526058;display:block;margin-bottom:4px">Hora de llegada</label><input type="time" class="field-input" data-rec-appt="${a.id}" data-rec-field="arrivalTime" value="${esc(r.arrivalTime)}" style="width:100%"></div>
+    <div class="appt-rec-top">
+      <div><label style="font-size:11px;color:#526058;display:block;margin-bottom:4px">Hora de llegada</label><input type="time" class="field-input" data-rec-appt="${a.id}" data-rec-field="arrivalTime" value="${esc(r.arrivalTime)}"></div>
       <div>
         <label style="font-size:11px;color:#526058;display:block;margin-bottom:4px">¿Primera vez?</label>
         <div class="flex" style="gap:6px">${togBtn('firstTime', 'SI', 'Sí')}${togBtn('firstTime', 'NO', 'No')}</div>
@@ -4485,24 +4485,24 @@ function renderApptReceptionPanel(a) {
         <label style="font-size:11px;color:#526058;display:block;margin-bottom:4px">¿Pagó seña?</label>
         <div class="flex" style="gap:6px">${togBtn('paidDeposit', 'SI', 'Sí')}${togBtn('paidDeposit', 'NO', 'No')}</div>
       </div>
-      <div><label style="font-size:11px;color:#526058;display:block;margin-bottom:4px">Monto de la seña (${esc(r.currency)})</label><input type="number" class="field-input" data-rec-appt="${a.id}" data-rec-field="depositAmount" value="${esc(r.depositAmount)}" placeholder="0" style="width:100%"></div>
-      <div><label style="font-size:11px;color:#526058;display:block;margin-bottom:4px">Total de la jornada (${esc(r.currency)})</label><input type="number" class="field-input" data-rec-appt="${a.id}" data-rec-field="totalAmount" value="${esc(r.totalAmount)}" placeholder="0" style="width:100%"></div>
+      <div><label style="font-size:11px;color:#526058;display:block;margin-bottom:4px">Monto de la seña (${esc(r.currency)})</label><input type="number" class="field-input" data-rec-appt="${a.id}" data-rec-field="depositAmount" value="${esc(r.depositAmount)}" placeholder="0"></div>
+      <div class="appt-rec-total"><label style="font-size:11px;color:#526058;display:block;margin-bottom:4px">Total de la jornada (${esc(r.currency)})</label><input type="number" class="field-input" data-rec-appt="${a.id}" data-rec-field="totalAmount" value="${esc(r.totalAmount)}" placeholder="0"></div>
     </div>
-    <div style="display:grid;grid-template-columns:minmax(160px,1fr) minmax(180px,1.2fr) minmax(210px,1fr);gap:12px;align-items:stretch">
+    <div class="appt-rec-bottom">
       <div style="padding:9px 14px;border-radius:10px;background:#fdf3e7;display:flex;flex-direction:column;justify-content:center">
         <span style="font-size:11px;color:#9a5b13;font-weight:600">Resta pagar</span>
         <strong id="appt-resta-${a.id}" style="font-size:17px;color:#7c450d">${esc(r.currency)} ${resta.toLocaleString('es-AR')}</strong>
       </div>
       <div style="display:flex;flex-direction:column;justify-content:center">
         <label style="font-size:11px;color:#526058;margin-bottom:4px">Medio de pago</label>
-        <select class="field-input" data-rec-appt="${a.id}" data-rec-field="paymentMethod" style="width:100%">
+        <select class="field-input" data-rec-appt="${a.id}" data-rec-field="paymentMethod">
           <option value="EFECTIVO" ${r.paymentMethod === 'EFECTIVO' ? 'selected' : ''}>Efectivo</option>
           <option value="TRANSFERENCIA" ${r.paymentMethod === 'TRANSFERENCIA' ? 'selected' : ''}>Transferencia</option>
           <option value="MERCADOPAGO" ${r.paymentMethod === 'MERCADOPAGO' ? 'selected' : ''}>Mercado Pago</option>
           <option value="TARJETA" ${r.paymentMethod === 'TARJETA' ? 'selected' : ''}>Tarjeta</option>
         </select>
       </div>
-      <button type="button" data-action="appt-send-billing" data-id="${a.id}" style="background:#a67335;color:#fff;border:0;border-radius:10px;padding:11px 16px;font-size:13px;font-weight:700;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:6px">${r.billingSent ? '✓ Enviado a Cobros' : 'Registrar y enviar a Cobros →'}</button>
+      <button type="button" class="appt-rec-submit" data-action="appt-send-billing" data-id="${a.id}" style="background:#a67335;color:#fff;border:0;border-radius:10px;padding:12px 16px;font-size:13px;font-weight:700;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:44px;width:100%">${r.billingSent ? '✓ Enviado a Cobros' : 'Registrar y enviar a Cobros →'}</button>
     </div>
   </div>`;
 }
@@ -10034,7 +10034,7 @@ function renderJornadaWorkspace(p) {
   return `
   <section id="jornada-workspace" style="margin-bottom:22px">
     <!-- Cabecera 2 columnas igual al PDF -->
-    <div style="background:#fff;border:1px solid #e2e8e2;border-radius:14px;padding:16px 18px;margin-bottom:12px;display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:18px;align-items:start">
+    <div class="jornada-header-grid">
       <div>
         <div class="flex" style="gap:12px;align-items:center;margin-bottom:12px">
           ${avatar(nameOf(p), 0)}
@@ -10047,7 +10047,7 @@ function renderJornadaWorkspace(p) {
             <div class="tiny muted" style="margin-top:2px">DNI ${esc(p.dni || '—')} ${p.birthDate ? `· ${calcAge(p.birthDate)} años` : ''} · ${esc(d.weight || '—')} kg · ${esc(d.height || '—')} m · IMC ${bmi}</div>
           </div>
         </div>
-        <div style="display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px">
+        <div class="jornada-summary-cards">
           ${summaryBox('Sueroterapia', `Sesión ${counters.suero.current} de ${counters.suero.total || '?'}`, `${counters.suero.done} hechas · quedan ${counters.suero.remAfter} después`, true)}
           ${summaryBox('Fase', `Fase ${d.faseNumero}`, d.faseTitulo)}
           ${summaryBox('Cámara', `${counters.camara.done} de ${counters.camara.total || 0}`, `quedan ${Math.max(0, (counters.camara.total || 0) - counters.camara.done)}`)}
@@ -10080,10 +10080,10 @@ function renderJornadaWorkspace(p) {
     <div class="stack" style="gap:12px">
 
       <!-- 1. Llegada y control + Preguntas 0 a 10 -->
-      <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:12px">
+      <div class="jornada-2col">
         <div style="border:1px solid #e2e8e2;border-radius:14px;padding:14px 16px;background:#fff">
           <div class="flex" style="gap:8px;align-items:center;margin-bottom:10px">${stepBadge(1)}<strong style="color:#111827;font-size:14px">Llegada y control</strong></div>
-          <div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;font-size:12px">
+          <div class="jornada-3col">
             <div><label style="font-size:11px">TA sistólica *</label><input type="number" data-j-field="taSys" value="${esc(d.taSys)}" class="field-input" placeholder="120"></div>
             <div><label style="font-size:11px">TA diastólica *</label><input type="number" data-j-field="taDia" value="${esc(d.taDia)}" class="field-input" placeholder="80"></div>
             <div><label style="font-size:11px">Pulso *</label><input type="number" data-j-field="pulse" value="${esc(d.pulse)}" class="field-input" placeholder="72"></div>
@@ -10125,7 +10125,7 @@ function renderJornadaWorkspace(p) {
       </div>
 
       <!-- 2. Cámara hiperbárica & 4. Fotobiomodulación -->
-      <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:14px">
+      <div class="jornada-2col">
         <div style="border:1px solid #e2e8e2;border-radius:10px;padding:12px;background:#fff">
           <div class="between" style="margin-bottom:8px">
             <strong style="color:#0d6e66;font-size:13px">2. Cámara Hiperbárica</strong>
@@ -10208,7 +10208,7 @@ function renderJornadaWorkspace(p) {
       </div>
 
       <!-- 6. Insumos usados · pack sueroterapia & 7. Cierre -->
-      <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:14px;align-items:start">
+      <div class="jornada-2col" style="align-items:start">
         <div style="border:1px solid #e2e8e2;border-radius:10px;padding:12px;background:#fff">
           <div class="between" style="margin-bottom:8px;flex-wrap:wrap;gap:6px">
             <strong style="color:#0d6e66;font-size:13px">6. Insumos usados · pack sueroterapia</strong>
@@ -10302,7 +10302,7 @@ function hospitalDayView() {
     </div>
   </section>
   ${activePat ? renderJornadaWorkspace(activePat) : ''}
-  <div class="stats" style="grid-template-columns:repeat(4,minmax(0,1fr))">
+  <div class="stats">
     ${stat('Sesiones en Curso', inProgressOrders.length, 'activity', `${inProgressOrders.length} paciente(s) en tratamiento`, inProgressOrders.length > 0)}
     ${stat('Turnos en Espera', pendingOrders.length, 'clock', `${pendingOrders.length} sesiones programadas`, pendingOrders.length > 0)}
     ${stat('Sesiones Finalizadas Hoy', administeredToday.length, 'checkcircle', 'Registradas en ficha del paciente')}
