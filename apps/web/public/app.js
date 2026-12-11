@@ -4649,11 +4649,11 @@ function scheduleView() {
             : badge(a.status);
           return `<div class="slot-booking-wrap" style="margin-bottom:10px;border:${isRecOpen ? '1.5px solid #b47b34' : '1px solid #e2e8e2'};border-radius:14px;padding:12px 16px;background:#fff;box-shadow:${isRecOpen ? '0 4px 14px rgba(180,123,52,0.10)' : '0 1px 2px rgba(0,0,0,0.02)'};${past && a.status !== 'IN_PROGRESS' ? 'opacity:0.78' : ''}">
             <div style="display:flex;align-items:center;gap:14px;flex-wrap:wrap">
-              <div style="min-width:52px;text-align:left;cursor:pointer" data-action="appointment-detail" data-id="${a.id}">
+              <div style="min-width:52px;text-align:left;cursor:pointer" data-action="toggle-appt-reception" data-id="${a.id}" title="Tocar para desplegar 0. Recepción y cobro">
                 <div style="font-weight:800;font-size:14.5px;color:#18362b">${fmtTime(a.startAt)}</div>
                 <div class="tiny muted">${a.duration} min</div>
               </div>
-              <div style="cursor:pointer;display:flex;align-items:center;gap:10px;flex:1;min-width:200px" data-action="appointment-detail" data-id="${a.id}">
+              <div style="cursor:pointer;display:flex;align-items:center;gap:10px;flex:1;min-width:200px" data-action="toggle-appt-reception" data-id="${a.id}" title="Tocar para desplegar 0. Recepción y cobro">
                 ${avatar(nameOf(p))}
                 <div style="min-width:0">
                   <div class="patient-name">${esc(nameOf(p))}</div>
@@ -4664,7 +4664,7 @@ function scheduleView() {
               </div>
               <div class="flex" style="gap:8px;align-items:center;flex-wrap:wrap">
                 ${statusHtml}
-                <button type="button" class="btn small ${isRecOpen ? 'primary' : ''}" data-action="toggle-appt-reception" data-id="${a.id}" title="0. Recepción y cobro">${icon('wallet', 12)} ${isRecOpen ? 'Ocultar recepción' : '0. Recepción'}</button>
+                <button type="button" class="btn small ghost" data-action="appointment-detail" data-id="${a.id}" title="Ver detalle, reprogramar o enviar recordatorio">${icon('eye', 12)} Detalle</button>
               </div>
             </div>
             ${isRecOpen ? renderApptReceptionPanel(a) : ''}
@@ -7323,7 +7323,7 @@ function appointmentDetail(id) {
           <span class="badge red">Alerta Activa</span>
         </div>
       </div>` : ''}
-    <div class="form-field full"><div class="info-box">${icon('calendar', 17)}<span><strong>Profesional actual:</strong> ${esc(doctorBy(a.doctorId)?.name || 'Sin asignar')}<br>${esc(a.notes || 'Sin observaciones adicionales')}</span></div></div>` +
+    <div class="form-field full"><div class="info-box">${icon('calendar', 17)}<span><strong>Profesional actual:</strong> ${esc(doctorBy(a.doctorId)?.name || 'Sin asignar')}<br>${esc(String(a.notes || '').replace(/\s*\[(?:GHL|OMNIA):[^\]]+\]/gi, '').trim() || 'Sin observaciones adicionales')}</span></div></div>` +
     selectField('Profesional asignado', 'doctorId', (S.data.doctors || []).map(d => [d.id, `${d.name} (${d.specialty})`]), a.doctorId, true) +
     selectField('Estado del turno', 'status', ['PENDING', 'CONFIRMED', 'IN_PROGRESS', 'COMPLETED', 'CANCELLED', 'NO_SHOW'].map(s => [s, statusMap[s][0]]), a.status, true) +
     `<div class="form-field full flex" style="flex-wrap:wrap;gap:8px">
@@ -10015,85 +10015,74 @@ function renderJornadaWorkspace(p) {
       <strong style="text-align:right;color:#1b4c37" id="j-val-${group}-${key}">${Number(val ?? 5)}</strong>
     </div>`;
 
-  const summaryBox = (label, main, sub, tone = '#0d6e66') => `
-    <div style="border:1px solid #d5e3d8;border-radius:10px;padding:8px 11px;background:#f8fbf9;min-width:118px;flex:1 1 118px">
-      <div class="tiny muted" style="font-size:10.5px;margin-bottom:2px">${esc(label)}</div>
-      <div style="font-weight:800;font-size:13.5px;color:${tone};line-height:1.2">${esc(main)}</div>
-      ${sub ? `<div class="tiny muted" style="font-size:10.5px;margin-top:2px;line-height:1.25">${esc(sub)}</div>` : ''}
+  const summaryBox = (label, main, sub, isMain = false) => `
+    <div style="border-radius:10px;padding:10px 12px;background:${isMain ? '#e6f2ea' : '#f4f5f1'};min-width:0">
+      <div style="font-size:10.5px;font-weight:700;color:${isMain ? '#1b4c37' : '#64748b'};margin-bottom:2px">${esc(label)}</div>
+      <div style="font-weight:800;font-size:15px;color:#111827;line-height:1.15">${esc(main)}</div>
+      ${sub ? `<div style="font-size:10.5px;color:#64748b;margin-top:4px;line-height:1.25">${esc(sub)}</div>` : ''}
     </div>`;
 
-  const alertItems = [];
-  if (mh.allergies) alertItems.push(`<b>Alergia:</b> ${esc(mh.allergies)}`);
-  if (mh.medications) alertItems.push(`<b>Medicación habitual:</b> ${esc(mh.medications)}`);
-  if (d.antidepressants === 'SI') alertItems.push(`<b>⚠ Antidepresivos / ansiolíticos:</b> Se marcó "Sí" — <b>5-OH triptófano</b> pasado a "No se pasa".`);
-  if (allergyItems.length) alertItems.push(`<b>⚠ Conflicto de alergia:</b> ${allergyItems.map(x => esc(x.activo)).join(', ')}`);
-  if (mh.integrativePlan?.puntosAtencion) alertItems.push(`<b>Protocolo:</b> ${esc(mh.integrativePlan.puntosAtencion)}`);
+  const alertPills = [];
+  if (mh.allergies) alertPills.push({ txt: `Alergia: ${mh.allergies}`, kind: 'red' });
+  if (mh.medications) alertPills.push({ txt: `Medicación: ${mh.medications}`, kind: 'red' });
+  if (d.antidepressants === 'SI') alertPills.push({ txt: `Antidepresivos / ansiolíticos: Sí — 5-OH triptófano pasado a "No se pasa"`, kind: 'red' });
+  if (allergyItems.length) alertPills.push({ txt: `Conflicto de alergia: ${allergyItems.map(x => x.activo).join(', ')}`, kind: 'red' });
+  if (mh.integrativePlan?.puntosAtencion) alertPills.push({ txt: `Protocolo: ${mh.integrativePlan.puntosAtencion}`, kind: 'amber' });
+
+  const stepBadge = (n) => `<span style="width:22px;height:22px;border-radius:50%;background:#1b4c37;color:#fff;font-size:11.5px;font-weight:800;display:inline-flex;align-items:center;justify-content:center;flex-shrink:0">${n}</span>`;
 
   return `
-  <section class="panel" id="jornada-workspace" style="margin-bottom:22px;border-top:4px solid #0d6e66">
-    <div class="panel-header" style="flex-wrap:wrap;gap:14px;align-items:flex-start">
-      <div class="flex" style="gap:12px;align-items:center;min-width:240px;flex:1 1 280px">
-        ${avatar(nameOf(p), 0)}
-        <div>
-          <div class="flex" style="gap:8px;align-items:center;flex-wrap:wrap">
-            <h2 style="margin:0;color:#0d6e66">${esc(nameOf(p))}</h2>
-            <span class="badge ${d.firstTime === 'SI' ? 'amber' : 'gray'}">1ª vez: ${d.firstTime === 'SI' ? 'Sí' : 'No'}</span>
-            <span class="badge ${d.paidDeposit === 'SI' ? 'green' : 'gray'}">Seña: ${d.paidDeposit === 'SI' ? `${d.currency} ${d.depositAmount || 0}` : 'No'}</span>
+  <section id="jornada-workspace" style="margin-bottom:22px">
+    <!-- Cabecera 2 columnas igual al PDF -->
+    <div style="background:#fff;border:1px solid #e2e8e2;border-radius:14px;padding:16px 18px;margin-bottom:12px;display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:18px;align-items:start">
+      <div>
+        <div class="flex" style="gap:12px;align-items:center;margin-bottom:12px">
+          ${avatar(nameOf(p), 0)}
+          <div>
+            <div class="flex" style="gap:8px;align-items:center;flex-wrap:wrap">
+              <h2 style="margin:0;color:#111827;font-size:17px">${esc(nameOf(p))}</h2>
+              ${d.firstTime === 'SI' ? '<span class="badge amber">1ª vez: Sí</span>' : ''}
+              ${d.paidDeposit === 'SI' ? `<span class="badge green">Seña: ${esc(d.currency)} ${esc(d.depositAmount || 0)}</span>` : ''}
+            </div>
+            <div class="tiny muted" style="margin-top:2px">DNI ${esc(p.dni || '—')} ${p.birthDate ? `· ${calcAge(p.birthDate)} años` : ''} · ${esc(d.weight || '—')} kg · ${esc(d.height || '—')} m · IMC ${bmi}</div>
           </div>
-          <div class="tiny muted" style="margin-top:3px">DNI ${esc(p.dni || '—')} ${p.birthDate ? `· ${calcAge(p.birthDate)} años` : ''} · Peso ${esc(d.weight || '—')} kg · Talla ${esc(d.height || '—')} m · IMC ${bmi}</div>
+        </div>
+        <div style="display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px">
+          ${summaryBox('Sueroterapia', `Sesión ${counters.suero.current} de ${counters.suero.total || '?'}`, `${counters.suero.done} hechas · quedan ${counters.suero.remAfter} después`, true)}
+          ${summaryBox('Fase', `Fase ${d.faseNumero}`, d.faseTitulo)}
+          ${summaryBox('Cámara', `${counters.camara.done} de ${counters.camara.total || 0}`, `quedan ${Math.max(0, (counters.camara.total || 0) - counters.camara.done)}`)}
+          ${summaryBox('Luz', `${counters.luz.done} de ${counters.luz.total || 0}`, `quedan ${Math.max(0, (counters.luz.total || 0) - counters.luz.done)}`)}
         </div>
       </div>
-      <div style="display:flex;gap:8px;flex-wrap:wrap;flex:2 1 460px">
-        ${summaryBox('Sueroterapia', `Sesión ${counters.suero.current} de ${counters.suero.total || '?'}`, `${counters.suero.done} hechas · quedan ${counters.suero.remAfter} después`, '#0d6e66')}
-        ${summaryBox('Fase', `Fase ${d.faseNumero}`, d.faseTitulo, '#1b4c37')}
-        ${summaryBox('Cámara', `${counters.camara.done} de ${counters.camara.total || 0}`, `quedan ${Math.max(0, (counters.camara.total || 0) - counters.camara.done)}`, '#1d4ed8')}
-        ${summaryBox('Luz', `${counters.luz.done} de ${counters.luz.total || 0}`, `quedan ${Math.max(0, (counters.luz.total || 0) - counters.luz.done)}`, '#9a7321')}
+
+      <div>
+        <div style="font-size:12px;font-weight:600;color:#526058;margin-bottom:8px">Alertas</div>
+        <div class="stack" style="gap:6px">
+          ${alertPills.length ? alertPills.map(a => `
+            <div style="padding:8px 12px;border-radius:8px;background:${a.kind === 'red' ? '#fdecec' : '#fdf3e7'};color:${a.kind === 'red' ? '#991b1b' : '#7c450d'};font-size:12px;font-weight:600">${esc(a.txt)}</div>
+          `).join('') : '<div style="padding:8px 12px;border-radius:8px;background:#f4f5f1;color:#64748b;font-size:12px">Sin alertas registradas para este paciente.</div>'}
+        </div>
       </div>
     </div>
 
-    <div class="panel-body stack" style="gap:14px">
-      ${alertItems.length ? `
-      <div style="border:1px solid #fecaca;border-radius:10px;padding:10px 12px;background:#fef2f2">
-        <div style="font-weight:700;font-size:12px;color:#991b1b;margin-bottom:6px">Alertas</div>
-        <div class="stack" style="gap:5px">
-          ${alertItems.map(msg => `<div style="padding:6px 10px;border-radius:6px;background:#fff;border-left:3px solid #dc2626;color:#7f1d1d;font-size:12px">${msg}</div>`).join('')}
-        </div>
-      </div>` : ''}
-
-      <!-- 0. Recepción y cobro -->
-      <div style="border:1px solid #d5e3d8;border-radius:10px;padding:12px;background:#f8fbf9">
-        <div class="between" style="margin-bottom:8px;flex-wrap:wrap;gap:8px">
-          <strong style="color:#1b4c37;font-size:13px">0. Recepción y Cobro (Nathassha)</strong>
-          <button type="button" class="btn small primary" data-action="jornada-send-billing">${icon('wallet', 12)} Registrar y enviar a Cobros →</button>
-        </div>
-        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:8px;font-size:12px">
-          <div><label style="font-size:11px">Hora llegada</label><input type="time" data-j-field="arrivalTime" value="${esc(d.arrivalTime)}" class="field-input"></div>
-          <div><label style="font-size:11px">¿Primera vez?</label><select data-j-field="firstTime" class="field-input"><option value="NO" ${d.firstTime === 'NO' ? 'selected' : ''}>No</option><option value="SI" ${d.firstTime === 'SI' ? 'selected' : ''}>Sí</option></select></div>
-          <div><label style="font-size:11px">¿Pagó seña?</label><select data-j-field="paidDeposit" class="field-input"><option value="NO" ${d.paidDeposit === 'NO' ? 'selected' : ''}>No</option><option value="SI" ${d.paidDeposit === 'SI' ? 'selected' : ''}>Sí</option></select></div>
-          <div><label style="font-size:11px">Seña (${esc(d.currency)})</label><input type="number" data-j-field="depositAmount" value="${esc(d.depositAmount)}" class="field-input" placeholder="0"></div>
-          <div><label style="font-size:11px">Total jornada</label><input type="number" data-j-field="totalAmount" value="${esc(d.totalAmount)}" class="field-input" placeholder="0"></div>
-          <div><label style="font-size:11px">Resta pagar</label><input type="text" id="jornada-resta-pagar" readonly value="${esc(d.currency)} ${restaPagar.toLocaleString('es-AR')}" class="field-input" style="background:#eef2ef;font-weight:700"></div>
-          <div><label style="font-size:11px">Medio pago</label><select data-j-field="paymentMethod" class="field-input"><option value="EFECTIVO" ${d.paymentMethod === 'EFECTIVO' ? 'selected' : ''}>Efectivo</option><option value="TRANSFERENCIA" ${d.paymentMethod === 'TRANSFERENCIA' ? 'selected' : ''}>Transferencia</option><option value="MERCADOPAGO" ${d.paymentMethod === 'MERCADOPAGO' ? 'selected' : ''}>Mercado Pago</option><option value="TARJETA" ${d.paymentMethod === 'TARJETA' ? 'selected' : ''}>Tarjeta</option></select></div>
-        </div>
+    <!-- Barra Atención de enfermería -->
+    <div style="background:#fff;border:1px solid #e2e8e2;border-radius:14px;padding:10px 16px;margin-bottom:12px;display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap">
+      <strong style="color:#18362b;font-size:13.5px">Atención de enfermería</strong>
+      <div class="flex" style="gap:8px;flex-wrap:wrap;align-items:center">
+        <button type="button" class="btn small primary" data-action="jornada-att-start">▶ Iniciar atención</button>
+        <div style="border:1px solid #e2e8e2;border-radius:8px;padding:4px 8px;background:#fafbfa;font-size:11px;color:#64748b">Llegada <input type="time" data-j-field="attStart" value="${esc(d.attStart)}" style="border:0;background:transparent;font-weight:800;color:#111827;padding:0 2px;font-size:12px"></div>
+        <div style="border:1px solid #e2e8e2;border-radius:8px;padding:4px 8px;background:#fafbfa;font-size:11px;color:#64748b">Retiro <input type="time" data-j-field="attEnd" value="${esc(d.attEnd)}" style="border:0;background:transparent;font-weight:800;color:#111827;padding:0 2px;font-size:12px"></div>
+        <div style="border:1px solid #e2e8e2;border-radius:8px;padding:4px 10px;background:#fafbfa;font-size:11px;color:#64748b">Duración <b id="jornada-duration" style="color:#111827;font-size:12px;margin-left:4px">${calcMinutesDiff(d.attStart, d.attEnd)}</b></div>
+        <button type="button" class="btn small" data-action="jornada-att-end" style="border-color:#d4b386;color:#7c450d;background:#fffaf3">■ Finalizar atención</button>
       </div>
+    </div>
 
-      <!-- Barra Atención de enfermería -->
-      <div style="border:1px solid #cbd5e1;border-radius:10px;padding:10px 12px;background:#fff;display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap">
-        <div class="flex" style="gap:8px;flex-wrap:wrap">
-          <button type="button" class="btn small primary" data-action="jornada-att-start">▶ Iniciar atención</button>
-          <button type="button" class="btn small" data-action="jornada-att-end">■ Finalizar atención</button>
-        </div>
-        <div class="flex" style="gap:10px;flex-wrap:wrap;font-size:12px">
-          <label style="margin:0">Llegada: <input type="time" data-j-field="attStart" value="${esc(d.attStart)}" style="padding:4px 6px"></label>
-          <label style="margin:0">Retiro: <input type="time" data-j-field="attEnd" value="${esc(d.attEnd)}" style="padding:4px 6px"></label>
-          <span><b>Duración:</b> <span id="jornada-duration">${calcMinutesDiff(d.attStart, d.attEnd)}</span></span>
-        </div>
-      </div>
+    <div class="stack" style="gap:12px">
 
       <!-- 1. Llegada y control + Preguntas 0 a 10 -->
-      <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:14px">
-        <div style="border:1px solid #e2e8e2;border-radius:10px;padding:12px;background:#fff">
-          <strong style="color:#0d6e66;font-size:13px;display:block;margin-bottom:8px">1. Llegada y Control</strong>
+      <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:12px">
+        <div style="border:1px solid #e2e8e2;border-radius:14px;padding:14px 16px;background:#fff">
+          <div class="flex" style="gap:8px;align-items:center;margin-bottom:10px">${stepBadge(1)}<strong style="color:#111827;font-size:14px">Llegada y control</strong></div>
           <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:8px;font-size:12px">
             <div><label style="font-size:11px">TA sistólica *</label><input type="number" data-j-field="taSys" value="${esc(d.taSys)}" class="field-input" placeholder="120"></div>
             <div><label style="font-size:11px">TA diastólica *</label><input type="number" data-j-field="taDia" value="${esc(d.taDia)}" class="field-input" placeholder="80"></div>
