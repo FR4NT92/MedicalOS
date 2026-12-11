@@ -4636,43 +4636,41 @@ function scheduleView() {
   } else {
     // VISTA CRONOLÓGICA (DÍA / SEMANA)
     if (S.calendar === 'day') {
-      const keys = new Set(Array.from({ length: 12 }, (_, i) => `${String(9 + i).padStart(2, '0')}:00`));
-      for (const a of chosen) keys.add(fmtTime(a.startAt));
-      mainScheduleHtml = [...keys].sort().map(t => {
-        const slotIso = localAt(S.date, t);
-        const slotPast = Date.parse(slotIso) < Date.now();
-        const active = chosen.filter(a => fmtTime(a.startAt) === t && a.status !== 'CANCELLED');
-        const busy = chosen.filter(a => a.status !== 'CANCELLED' && a.startAt <= slotIso && a.endAt > slotIso);
-        const canBook = !slotPast && busy.length < (S.doctor ? 1 : S.data.doctors.length);
-        return `<div class="slot" style="${slotPast ? 'opacity:0.65' : ''}">
-          <span class="slot-time">${t}</span>
-          <div class="slot-content">
-            ${active.map(a => {
-              const doc = doctorBy(a.doctorId);
-              const p = patientBy(a.patientId);
-              const rec = getReceptionForAppt(a);
-              const isRecOpen = S.expandedReceptionApptId === a.id;
-              return `<div class="slot-booking-wrap" style="margin-bottom:10px;border:${isRecOpen ? '1.5px solid #b47b34' : '1px solid #e2e8e2'};border-radius:14px;padding:8px 12px;background:#fff;box-shadow:${isRecOpen ? '0 4px 14px rgba(180,123,52,0.10)' : 'none'}">
-                <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
-                  <button class="slot-booking grow" data-action="appointment-detail" data-id="${a.id}" style="border:0;background:transparent;padding:4px;margin:0">
-                    ${avatar(nameOf(p))}
-                    <span class="grow" style="text-align:left">
-                      <span class="patient-name">${esc(nameOf(p))}</span>
-                      <span class="patient-sub" style="display:block">
-                        <b>${esc(types[a.type] || a.type)}</b> · ${esc(doc?.name || 'Profesional')}${a.notes ? ` · ${esc(a.notes)}` : ''}
-                      </span>
-                    </span>
-                    ${rec.arrived && a.status !== 'IN_PROGRESS' && a.status !== 'COMPLETED' ? '<span class="badge" style="background:#fdf3e7;color:#9a5b13;border:1px solid #f3d6b3;margin-right:4px">● Llegó · en recepción</span>' : badge(a.status)}
-                  </button>
-                  <button type="button" class="btn small ${isRecOpen ? 'primary' : ''}" data-action="toggle-appt-reception" data-id="${a.id}" title="0. Recepción y cobro">${icon('wallet', 12)} ${isRecOpen ? 'Ocultar recepción' : '0. Recepción'}</button>
+      mainScheduleHtml = `<div style="padding:14px 20px">
+        ${chosen.length ? chosen.map(a => {
+          const doc = doctorBy(a.doctorId);
+          const p = patientBy(a.patientId);
+          const rec = getReceptionForAppt(a);
+          const isRecOpen = S.expandedReceptionApptId === a.id;
+          const past = isAppointmentPast(a);
+          const statusHtml = rec.arrived && a.status !== 'IN_PROGRESS' && a.status !== 'COMPLETED'
+            ? '<span class="badge" style="background:#fdf3e7;color:#9a5b13;border:1px solid #f3d6b3">● Llegó · en recepción</span>'
+            : badge(a.status);
+          return `<div class="slot-booking-wrap" style="margin-bottom:10px;border:${isRecOpen ? '1.5px solid #b47b34' : '1px solid #e2e8e2'};border-radius:14px;padding:10px 14px;background:#fff;box-shadow:${isRecOpen ? '0 4px 14px rgba(180,123,52,0.10)' : 'none'};${past && a.status !== 'IN_PROGRESS' ? 'opacity:0.75' : ''}">
+            <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap">
+              <div style="min-width:52px;text-align:left;cursor:pointer" data-action="appointment-detail" data-id="${a.id}">
+                <div style="font-weight:800;font-size:14px;color:#18362b">${fmtTime(a.startAt)}</div>
+                <div class="tiny muted">${a.duration} min</div>
+              </div>
+              <div style="cursor:pointer;display:flex;align-items:center;gap:10px;flex:1;min-width:200px" data-action="appointment-detail" data-id="${a.id}">
+                ${avatar(nameOf(p))}
+                <div style="min-width:0">
+                  <div class="patient-name">${esc(nameOf(p))}</div>
+                  <div class="patient-sub" style="display:block">
+                    ${esc(types[a.type] || a.type)} · ${esc(doc?.name || 'Profesional')}${a.notes ? ` · ${esc(a.notes)}` : ''}
+                  </div>
                 </div>
-                ${isRecOpen ? renderApptReceptionPanel(a) : ''}
-              </div>`;
-            }).join('')}
-            ${canBook ? `<button class="free-slot" data-action="new-appointment" data-time="${t}">${icon('plus', 12)} ${active.length || busy.length ? 'Otro profesional disponible' : 'Espacio disponible'}</button>` : ''}
-          </div>
-        </div>`;
-      }).join('');
+              </div>
+              <div class="flex" style="gap:8px;align-items:center;flex-wrap:wrap">
+                ${statusHtml}
+                <button type="button" class="btn small ${isRecOpen ? 'primary' : ''}" data-action="toggle-appt-reception" data-id="${a.id}" title="0. Recepción y cobro">${icon('wallet', 12)} ${isRecOpen ? 'Ocultar recepción' : '0. Recepción'}</button>
+              </div>
+            </div>
+            ${isRecOpen ? renderApptReceptionPanel(a) : ''}
+          </div>`;
+        }).join('') : empty('Sin turnos programados para esta fecha', 'Agendá un nuevo turno o cambiá de fecha/agenda.', btn('Agendar turno', 'new-appointment', 'plus', 'primary'))}
+        ${chosen.length ? `<div style="margin-top:6px"><button type="button" class="free-slot" style="width:100%;justify-content:center" data-action="new-appointment">${icon('plus', 12)} Agendar nuevo turno</button></div>` : ''}
+      </div>`;
     } else {
       const weekday = new Date(`${S.date}T12:00:00-03:00`).getUTCDay();
       const monday = plusDays(S.date, weekday === 0 ? -6 : 1 - weekday);
@@ -4696,7 +4694,7 @@ function scheduleView() {
     }
   }
 
-  return heading('Agenda Médica & Administrativa', 'Gestión de turnos clínicos, quirófanos y agendas administrativas en paralelo.',
+  return heading('Agenda Médica & Administrativa', 'Turnos médicos y agendas administrativas en paralelo. Recepción recibe al paciente, registra el cobro y lo pasa a Cobros.',
     btn('Nueva Agenda', 'new-agenda', 'plus') + btn('Nuevo turno', 'new-appointment', 'plus', 'primary')
   ) +
   `<div class="schedule-layout">

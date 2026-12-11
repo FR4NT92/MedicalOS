@@ -2653,7 +2653,7 @@ async function handle(req, res) {
   );
 
   if (!entry) fail(404, 'Página no encontrada.');
-  res.writeHead(200, { 'Content-Type': entry[1] });
+  res.writeHead(200, { 'Content-Type': entry[1], 'Cache-Control': 'no-cache, must-revalidate' });
   res.end(method === 'HEAD' ? '' : readFileSync(join(here, 'public', entry[0])));
 }
 
