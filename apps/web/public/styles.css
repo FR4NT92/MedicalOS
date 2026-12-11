@@ -113,8 +113,9 @@
 .omni-side-nav-btn.active{background:#1b4c37;color:#ffffff;border-color:#1b4c37}
 .hcd-subtle-links{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:8px;font-size:11.5px;color:#526058}
 .panel-sub,.patient-sub,.stat-bottom,.footnote,.page-heading p,.record-hash{color:#526058 !important}
+.app-shell .sidebar{z-index:60}
 .app-shell.sidebar-collapsed .sidebar{transform:translateX(-100%);opacity:0;pointer-events:none}
-.app-shell.sidebar-collapsed .sidebar.open{transform:none;opacity:1;pointer-events:auto;box-shadow:0 0 0 100vw #17372e55}
+.app-shell.sidebar-collapsed .sidebar.open{transform:none;opacity:1;pointer-events:auto;box-shadow:0 0 0 100vw #17372e55;z-index:60}
 .app-shell.sidebar-collapsed .main-wrap{margin-left:0}
 .app-shell.sidebar-collapsed .mobile-toggle{display:inline-flex}
 .page-heading .actions{display:flex;gap:8px;flex-wrap:wrap;align-items:center}

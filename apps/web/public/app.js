@@ -4462,23 +4462,47 @@ function saveReceptionForAppt(a, patch) {
 function renderApptReceptionPanel(a) {
   const r = getReceptionForAppt(a);
   const resta = Math.max(0, Number(r.totalAmount || 0) - (r.paidDeposit === 'SI' ? Number(r.depositAmount || 0) : 0));
+  const togBtn = (field, val, label) => {
+    const active = r[field] === val;
+    return `<button type="button" data-action="rec-toggle-field" data-id="${a.id}" data-field="${field}" data-value="${val}" style="flex:1;min-width:40px;padding:7px 10px;border-radius:8px;font-size:12px;font-weight:700;cursor:pointer;border:1px solid ${active ? '#1b4c37' : '#d5dfd8'};background:${active ? '#1b4c37' : '#fff'};color:${active ? '#fff' : '#1e293b'}">${label}</button>`;
+  };
   return `
-  <div class="appt-reception-inline" style="margin-top:8px;padding:10px 12px;border:1px solid #cce3d2;border-radius:10px;background:#f4faf6;text-align:left">
-    <div class="between" style="margin-bottom:8px;gap:8px;flex-wrap:wrap">
-      <div>
-        <strong style="color:#1b4c37;font-size:12.5px">0. Recepción y cobro</strong>
-        <span class="tiny muted" style="margin-left:6px">Lo carga recepción · Nathassha</span>
+  <div class="appt-reception-inline" style="margin-top:10px;padding:14px 16px;border-top:1px solid #ecd9c2;background:#fffcf8;text-align:left;border-radius:0 0 12px 12px">
+    <div class="between" style="margin-bottom:12px;gap:8px;flex-wrap:wrap">
+      <div class="flex" style="gap:8px;align-items:center">
+        <span style="width:22px;height:22px;border-radius:50%;background:#b47b34;color:#fff;font-size:11.5px;font-weight:800;display:inline-flex;align-items:center;justify-content:center">0</span>
+        <strong style="color:#1e293b;font-size:13.5px">Recepción y cobro</strong>
       </div>
-      <button type="button" class="btn small primary" data-action="appt-send-billing" data-id="${a.id}">${r.billingSent ? '✓ Enviado a Cobros' : 'Registrar y enviar a Cobros →'}</button>
+      <span style="padding:4px 10px;border-radius:999px;background:#fdf3e7;border:1px solid #f3d6b3;color:#9a5b13;font-size:11px;font-weight:600">Lo carga recepción · Nathassha</span>
     </div>
-    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(115px,1fr));gap:8px;font-size:11.5px">
-      <div><label style="font-size:10.5px">Hora de llegada</label><input type="time" class="field-input" data-rec-appt="${a.id}" data-rec-field="arrivalTime" value="${esc(r.arrivalTime)}"></div>
-      <div><label style="font-size:10.5px">¿Primera vez?</label><select class="field-input" data-rec-appt="${a.id}" data-rec-field="firstTime"><option value="NO" ${r.firstTime === 'NO' ? 'selected' : ''}>No</option><option value="SI" ${r.firstTime === 'SI' ? 'selected' : ''}>Sí</option></select></div>
-      <div><label style="font-size:10.5px">¿Pagó seña?</label><select class="field-input" data-rec-appt="${a.id}" data-rec-field="paidDeposit"><option value="NO" ${r.paidDeposit === 'NO' ? 'selected' : ''}>No</option><option value="SI" ${r.paidDeposit === 'SI' ? 'selected' : ''}>Sí</option></select></div>
-      <div><label style="font-size:10.5px">Monto de la seña</label><input type="number" class="field-input" data-rec-appt="${a.id}" data-rec-field="depositAmount" value="${esc(r.depositAmount)}" placeholder="0"></div>
-      <div><label style="font-size:10.5px">Total de la jornada</label><input type="number" class="field-input" data-rec-appt="${a.id}" data-rec-field="totalAmount" value="${esc(r.totalAmount)}" placeholder="0"></div>
-      <div><label style="font-size:10.5px">Resta pagar</label><input type="text" readonly id="appt-resta-${a.id}" class="field-input" value="${esc(r.currency)} ${resta.toLocaleString('es-AR')}" style="background:#eef2ef;font-weight:700"></div>
-      <div><label style="font-size:10.5px">Medio de pago</label><select class="field-input" data-rec-appt="${a.id}" data-rec-field="paymentMethod"><option value="EFECTIVO" ${r.paymentMethod === 'EFECTIVO' ? 'selected' : ''}>Efectivo</option><option value="TRANSFERENCIA" ${r.paymentMethod === 'TRANSFERENCIA' ? 'selected' : ''}>Transferencia</option><option value="MERCADOPAGO" ${r.paymentMethod === 'MERCADOPAGO' ? 'selected' : ''}>Mercado Pago</option><option value="TARJETA" ${r.paymentMethod === 'TARJETA' ? 'selected' : ''}>Tarjeta</option></select></div>
+    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px;font-size:12px;align-items:end;margin-bottom:12px">
+      <div><label style="font-size:11px;color:#526058;display:block;margin-bottom:4px">Hora de llegada</label><input type="time" class="field-input" data-rec-appt="${a.id}" data-rec-field="arrivalTime" value="${esc(r.arrivalTime)}" style="width:100%"></div>
+      <div>
+        <label style="font-size:11px;color:#526058;display:block;margin-bottom:4px">¿Primera vez?</label>
+        <div class="flex" style="gap:6px">${togBtn('firstTime', 'SI', 'Sí')}${togBtn('firstTime', 'NO', 'No')}</div>
+      </div>
+      <div>
+        <label style="font-size:11px;color:#526058;display:block;margin-bottom:4px">¿Pagó seña?</label>
+        <div class="flex" style="gap:6px">${togBtn('paidDeposit', 'SI', 'Sí')}${togBtn('paidDeposit', 'NO', 'No')}</div>
+      </div>
+      <div><label style="font-size:11px;color:#526058;display:block;margin-bottom:4px">Monto de la seña (${esc(r.currency)})</label><input type="number" class="field-input" data-rec-appt="${a.id}" data-rec-field="depositAmount" value="${esc(r.depositAmount)}" placeholder="0" style="width:100%"></div>
+      <div><label style="font-size:11px;color:#526058;display:block;margin-bottom:4px">Total de la jornada (${esc(r.currency)})</label><input type="number" class="field-input" data-rec-appt="${a.id}" data-rec-field="totalAmount" value="${esc(r.totalAmount)}" placeholder="0" style="width:100%"></div>
+    </div>
+    <div style="display:grid;grid-template-columns:minmax(160px,1fr) minmax(180px,1.2fr) minmax(210px,1fr);gap:12px;align-items:stretch">
+      <div style="padding:9px 14px;border-radius:10px;background:#fdf3e7;display:flex;flex-direction:column;justify-content:center">
+        <span style="font-size:11px;color:#9a5b13;font-weight:600">Resta pagar</span>
+        <strong id="appt-resta-${a.id}" style="font-size:17px;color:#7c450d">${esc(r.currency)} ${resta.toLocaleString('es-AR')}</strong>
+      </div>
+      <div style="display:flex;flex-direction:column;justify-content:center">
+        <label style="font-size:11px;color:#526058;margin-bottom:4px">Medio de pago</label>
+        <select class="field-input" data-rec-appt="${a.id}" data-rec-field="paymentMethod" style="width:100%">
+          <option value="EFECTIVO" ${r.paymentMethod === 'EFECTIVO' ? 'selected' : ''}>Efectivo</option>
+          <option value="TRANSFERENCIA" ${r.paymentMethod === 'TRANSFERENCIA' ? 'selected' : ''}>Transferencia</option>
+          <option value="MERCADOPAGO" ${r.paymentMethod === 'MERCADOPAGO' ? 'selected' : ''}>Mercado Pago</option>
+          <option value="TARJETA" ${r.paymentMethod === 'TARJETA' ? 'selected' : ''}>Tarjeta</option>
+        </select>
+      </div>
+      <button type="button" data-action="appt-send-billing" data-id="${a.id}" style="background:#a67335;color:#fff;border:0;border-radius:10px;padding:11px 16px;font-size:13px;font-weight:700;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:6px">${r.billingSent ? '✓ Enviado a Cobros' : 'Registrar y enviar a Cobros →'}</button>
     </div>
   </div>`;
 }
@@ -4628,20 +4652,19 @@ function scheduleView() {
               const p = patientBy(a.patientId);
               const rec = getReceptionForAppt(a);
               const isRecOpen = S.expandedReceptionApptId === a.id;
-              return `<div class="slot-booking-wrap" style="margin-bottom:8px;border:1px solid #e2e8e2;border-radius:10px;padding:6px 8px;background:#fff">
-                <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+              return `<div class="slot-booking-wrap" style="margin-bottom:10px;border:${isRecOpen ? '1.5px solid #b47b34' : '1px solid #e2e8e2'};border-radius:14px;padding:8px 12px;background:#fff;box-shadow:${isRecOpen ? '0 4px 14px rgba(180,123,52,0.10)' : 'none'}">
+                <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
                   <button class="slot-booking grow" data-action="appointment-detail" data-id="${a.id}" style="border:0;background:transparent;padding:4px;margin:0">
                     ${avatar(nameOf(p))}
                     <span class="grow" style="text-align:left">
                       <span class="patient-name">${esc(nameOf(p))}</span>
                       <span class="patient-sub" style="display:block">
-                        <b>${badge(a.type)}</b> · ${esc(doc?.name || 'Profesional')}
+                        <b>${esc(types[a.type] || a.type)}</b> · ${esc(doc?.name || 'Profesional')}${a.notes ? ` · ${esc(a.notes)}` : ''}
                       </span>
                     </span>
-                    ${rec.arrived && a.status !== 'IN_PROGRESS' && a.status !== 'COMPLETED' ? '<span class="badge amber" style="margin-right:4px">Llegó · en recepción</span>' : ''}
-                    ${badge(a.status)}
+                    ${rec.arrived && a.status !== 'IN_PROGRESS' && a.status !== 'COMPLETED' ? '<span class="badge" style="background:#fdf3e7;color:#9a5b13;border:1px solid #f3d6b3;margin-right:4px">● Llegó · en recepción</span>' : badge(a.status)}
                   </button>
-                  <button type="button" class="btn small ${isRecOpen ? 'primary' : ''}" data-action="toggle-appt-reception" data-id="${a.id}" title="0. Recepción y cobro">${icon('wallet', 12)} 0. Recepción y cobro</button>
+                  <button type="button" class="btn small ${isRecOpen ? 'primary' : ''}" data-action="toggle-appt-reception" data-id="${a.id}" title="0. Recepción y cobro">${icon('wallet', 12)} ${isRecOpen ? 'Ocultar recepción' : '0. Recepción'}</button>
                 </div>
                 ${isRecOpen ? renderApptReceptionPanel(a) : ''}
               </div>`;
@@ -7059,6 +7082,7 @@ function closeModal() {
 
 function showModal(title, subtitle, body, footer = '', cls = '') {
   const m = $('#modal');
+  document.querySelector('.sidebar.open')?.classList.remove('open');
   if (m.open) m.close();
   m.className = cls;
   m.innerHTML = `<div class="dialog-header">
@@ -7105,7 +7129,7 @@ function patientSelect(selected = '', opts = {}) {
     <div style="position:relative;display:flex;align-items:center">
       <input type="search" id="${esc(selectId)}-search" class="patient-combo-input" data-combo-target="${esc(selectId)}" data-required="${required ? '1' : '0'}" value="${esc(displayVal)}" placeholder="${esc(emptyLabel)}" autocomplete="off" style="width:100%">
     </div>
-    <div id="${esc(selectId)}-list" class="patient-combo-list" style="display:none;position:absolute;left:0;right:0;top:100%;margin-top:4px;max-height:220px;overflow-y:auto;background:#fff;border:1px solid #cbd5e1;border-radius:10px;box-shadow:0 10px 28px rgba(0,0,0,0.14);z-index:80"></div>
+    <div id="${esc(selectId)}-list" class="patient-combo-list" style="display:none;position:absolute;left:0;right:0;top:100%;margin-top:4px;max-height:220px;overflow-y:auto;background:#fff;border:1px solid #cbd5e1;border-radius:10px;box-shadow:0 10px 28px rgba(0,0,0,0.14);z-index:40"></div>
   </div>`;
 }
 
@@ -10321,7 +10345,7 @@ function hospitalDayView() {
       <button type="button" class="btn primary" data-action="new-hospital-day-order">${icon('plus', 14)} Nuevo Turno / Sesión</button>
     </div>`
   ) + `
-  <section class="panel allow-overflow" style="margin-bottom:18px;padding:14px 18px;position:relative;z-index:30">
+  <section class="panel allow-overflow" style="margin-bottom:18px;padding:14px 18px;position:relative;z-index:1">
     <div style="display:flex;align-items:flex-end;gap:12px;flex-wrap:wrap">
       <div style="flex:1;min-width:260px">
         ${patientSelect(activePat?.id || '', { required: false, label: 'Seleccionar Paciente para Evolución de Jornada', emptyLabel: 'Buscar paciente por nombre, apellido o DNI...', selectId: 'jornada-patientId' })}
@@ -13152,6 +13176,17 @@ document.addEventListener('click', async e => {
           saveReceptionForAppt(a, { arrived: true });
         }
         contentOnly();
+        break;
+      }
+      case 'rec-toggle-field': {
+        const a = (S.data?.appointments || []).find(x => x.id === id);
+        if (!a) break;
+        const field = el.dataset.field;
+        const val = el.dataset.value;
+        if (field && val) {
+          saveReceptionForAppt(a, { arrived: true, [field]: val });
+          contentOnly();
+        }
         break;
       }
       case 'appt-send-billing': {
