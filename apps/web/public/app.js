@@ -5519,7 +5519,7 @@ function renderSpecialtyClinicalPanel(p) {
           </div>
           <div class="flex" style="gap:8px;flex-wrap:wrap">
             <label class="btn small" style="cursor:pointer;margin:0;background:#eff6ff;border-color:#bfdbfe;color:#1d4ed8;font-weight:700">
-              ${icon('upload', 13)} Importar .json (lsf-protocolo)
+              ${icon('upload', 13)} Importar protocolo
               <input type="file" accept=".json,application/json" data-action="import-protocol-json" data-id="${p.id}" style="display:none">
             </label>
             <button type="button" class="btn small" data-action="ai-generate-protocol" data-id="${p.id}" style="background:#f0fdf4;border-color:#bbf7d0;color:#0d6e66;font-weight:700">${icon('spark', 13)} Generar con IA + Stock FEFO</button>
@@ -5529,10 +5529,10 @@ function renderSpecialtyClinicalPanel(p) {
         <div class="panel-body">
           <div class="protocol-json-dropzone" data-drop-protocol="${p.id}" style="border:1.5px dashed #9cc3ae;background:#f4faf6;border-radius:10px;padding:10px 14px;margin-bottom:14px;display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap">
             <div class="tiny" style="color:#1b4c37">
-              <b>Importar protocolo estructurado (.json):</b> Arrastrá aquí un archivo <code>lsf-protocolo-clinicos</code> (valida DNI del paciente y carga fases, dosis, ml y escalado para Terapias Ambulatorias).
-              ${ip.structuredProtocol?.fases?.length ? `<span class="badge green" style="margin-left:6px">✓ JSON activo: ${ip.structuredProtocol.totalSesiones || 8} sesiones · ${ip.structuredProtocol.fases.length} fases</span>` : ''}
+              <b>Importar protocolo clínico:</b> Arrastrá aquí el archivo del protocolo (valida DNI del paciente y carga fases, dosis, ml y escalado para Terapias Ambulatorias).
+              ${ip.structuredProtocol?.fases?.length ? `<span class="badge green" style="margin-left:6px">✓ Protocolo activo: ${ip.structuredProtocol.totalSesiones || 8} sesiones · ${ip.structuredProtocol.fases.length} fases</span>` : ''}
             </div>
-            <label class="btn small" style="cursor:pointer;margin:0">Elegir .json<input type="file" accept=".json,application/json" data-action="import-protocol-json" data-id="${p.id}" style="display:none"></label>
+            <label class="btn small" style="cursor:pointer;margin:0">Elegir archivo<input type="file" accept=".json,application/json" data-action="import-protocol-json" data-id="${p.id}" style="display:none"></label>
           </div>
           ${hasSavedPhases ? `
             <div style="background:#f8fbf9;border:1px solid #cce3d2;border-radius:10px;padding:12px 14px;margin-bottom:14px">
@@ -9817,7 +9817,7 @@ function buildJornadaDraft(p) {
     patientId: p.id,
     sessionNumber: sesNum,
     faseNumero: fase?.numero || 1,
-    faseTitulo: fase?.titulo || mh.integrativePlan?.etapaTitulo || 'Sin protocolo JSON importado',
+    faseTitulo: fase?.titulo || mh.integrativePlan?.etapaTitulo || 'Protocolo pendiente',
     // Stage 0: Reception (synced from Agenda if loaded there)
     arrivalTime: savedRec?.arrivalTime || nowHm,
     firstTime: savedRec?.firstTime || 'NO',
@@ -10009,9 +10009,9 @@ function renderJornadaWorkspace(p) {
     </div>`;
 
   const renderSlider = (group, key, label, val) => `
-    <div style="display:grid;grid-template-columns:160px 1fr 28px;align-items:center;gap:8px;font-size:12px;margin-bottom:6px">
+    <div style="display:grid;grid-template-columns:minmax(105px,150px) minmax(0,1fr) 28px;align-items:center;gap:8px;font-size:12px;margin-bottom:6px">
       <span>${esc(label)}</span>
-      <input type="range" min="0" max="10" value="${Number(val ?? 5)}" data-j-slider="${group}.${key}" style="padding:0;border:0">
+      <input type="range" min="0" max="10" value="${Number(val ?? 5)}" data-j-slider="${group}.${key}" style="padding:0;border:0;width:100%">
       <strong style="text-align:right;color:#1b4c37" id="j-val-${group}-${key}">${Number(val ?? 5)}</strong>
     </div>`;
 
@@ -10083,7 +10083,7 @@ function renderJornadaWorkspace(p) {
       <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:12px">
         <div style="border:1px solid #e2e8e2;border-radius:14px;padding:14px 16px;background:#fff">
           <div class="flex" style="gap:8px;align-items:center;margin-bottom:10px">${stepBadge(1)}<strong style="color:#111827;font-size:14px">Llegada y control</strong></div>
-          <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:8px;font-size:12px">
+          <div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;font-size:12px">
             <div><label style="font-size:11px">TA sistólica *</label><input type="number" data-j-field="taSys" value="${esc(d.taSys)}" class="field-input" placeholder="120"></div>
             <div><label style="font-size:11px">TA diastólica *</label><input type="number" data-j-field="taDia" value="${esc(d.taDia)}" class="field-input" placeholder="80"></div>
             <div><label style="font-size:11px">Pulso *</label><input type="number" data-j-field="pulse" value="${esc(d.pulse)}" class="field-input" placeholder="72"></div>
@@ -10131,14 +10131,14 @@ function renderJornadaWorkspace(p) {
             <strong style="color:#0d6e66;font-size:13px">2. Cámara Hiperbárica</strong>
             <label style="margin:0;display:flex;align-items:center;gap:6px;cursor:pointer;font-size:12px"><input type="checkbox" data-j-check="chbDone" ${d.chbDone ? 'checked' : ''}> Se hizo hoy</label>
           </div>
-          ${d.chbDone ? `<div style="display:grid;grid-template-columns:1fr 1fr 80px;gap:8px;font-size:12px">
+          ${d.chbDone ? `<div style="display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr) minmax(72px,0.7fr);gap:8px;font-size:12px">
             <div><label style="font-size:11px">Inicio *</label><input type="time" data-j-field="chbStart" value="${esc(d.chbStart)}" class="field-input"></div>
             <div><label style="font-size:11px">Fin *</label><input type="time" data-j-field="chbEnd" value="${esc(d.chbEnd)}" class="field-input"></div>
             <div><label style="font-size:11px">ATA</label><input type="number" step="0.05" data-j-field="chbAta" value="${esc(d.chbAta)}" class="field-input"></div>
           </div>
-          <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:8px">
+          <div style="display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.4fr);gap:8px;margin-top:8px">
             <select data-j-field="chbTolerance" class="field-input"><option value="Buena" ${d.chbTolerance === 'Buena' ? 'selected' : ''}>Buena</option><option value="Molestia en oídos" ${d.chbTolerance === 'Molestia en oídos' ? 'selected' : ''}>Molestia en oídos</option><option value="Ansiedad o claustrofobia" ${d.chbTolerance === 'Ansiedad o claustrofobia' ? 'selected' : ''}>Ansiedad / claustrofobia</option><option value="Se suspendió" ${d.chbTolerance === 'Se suspendió' ? 'selected' : ''}>Se suspendió</option></select>
-            <div class="flex" style="gap:4px"><input type="text" data-j-field="chbNotes" value="${esc(d.chbNotes)}" class="field-input grow" placeholder="Evolución de la jornada..."><button type="button" class="btn small" data-action="jornada-insert-template" data-field="chbNotes">+ Plantilla</button></div>
+            <div class="flex" style="gap:4px"><input type="text" data-j-field="chbNotes" value="${esc(d.chbNotes)}" class="field-input grow" placeholder="Evolución de la jornada..."><button type="button" class="btn small" style="flex-shrink:0" data-action="jornada-insert-template" data-field="chbNotes">+ Plantilla</button></div>
           </div>` : `<div class="tiny muted">Etapa cerrada (no se realizó cámara hoy).</div>`}
         </div>
 
@@ -10147,12 +10147,12 @@ function renderJornadaWorkspace(p) {
             <strong style="color:#0d6e66;font-size:13px">4. Fotobiomodulación</strong>
             <label style="margin:0;display:flex;align-items:center;gap:6px;cursor:pointer;font-size:12px"><input type="checkbox" data-j-check="luzDone" ${d.luzDone ? 'checked' : ''}> Se hizo hoy</label>
           </div>
-          ${d.luzDone ? `<div style="display:grid;grid-template-columns:1fr 1fr 80px;gap:8px;font-size:12px">
+          ${d.luzDone ? `<div style="display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr) minmax(72px,0.7fr);gap:8px;font-size:12px">
             <div><label style="font-size:11px">Inicio *</label><input type="time" data-j-field="luzStart" value="${esc(d.luzStart)}" class="field-input"></div>
             <div><label style="font-size:11px">Fin *</label><input type="time" data-j-field="luzEnd" value="${esc(d.luzEnd)}" class="field-input"></div>
             <div><label style="font-size:11px">Minutos</label><input type="number" data-j-field="luzMinutes" value="${esc(d.luzMinutes)}" class="field-input"></div>
           </div>
-          <div style="margin-top:8px" class="flex" style="gap:4px"><input type="text" data-j-field="luzNotes" value="${esc(d.luzNotes)}" class="field-input grow" placeholder="Evolución de la jornada..."><button type="button" class="btn small" data-action="jornada-insert-template" data-field="luzNotes">+ Plantilla</button></div>` : `<div class="tiny muted">Etapa cerrada (no se realizó fotobiomodulación hoy).</div>`}
+          <div style="margin-top:8px" class="flex" style="gap:4px"><input type="text" data-j-field="luzNotes" value="${esc(d.luzNotes)}" class="field-input grow" placeholder="Evolución de la jornada..."><button type="button" class="btn small" style="flex-shrink:0" data-action="jornada-insert-template" data-field="luzNotes">+ Plantilla</button></div>` : `<div class="tiny muted">Etapa cerrada (no se realizó fotobiomodulación hoy).</div>`}
         </div>
       </div>
 
@@ -10230,7 +10230,7 @@ function renderJornadaWorkspace(p) {
             <strong style="color:#0d6e66;font-size:13px">7. Cierre</strong>
             <button type="button" class="btn small" data-action="jornada-insert-template" data-field="evolutionNotes">+ Plantilla</button>
           </div>
-          <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:8px;font-size:12px;margin-bottom:8px">
+          <div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;font-size:12px;margin-bottom:8px">
             <div><label style="font-size:11px">TA sistólica final *</label><input type="number" data-j-field="taEndSys" value="${esc(d.taEndSys)}" class="field-input" placeholder="115"></div>
             <div><label style="font-size:11px">TA diastólica final *</label><input type="number" data-j-field="taEndDia" value="${esc(d.taEndDia)}" class="field-input" placeholder="75"></div>
             <div><label style="font-size:11px">Pulso final *</label><input type="number" data-j-field="pulseEnd" value="${esc(d.pulseEnd)}" class="field-input" placeholder="70"></div>
