@@ -4409,6 +4409,80 @@ function patientsView() {
   </section>`;
 }
 
+function getReceptionStore() {
+  if (!S.receptionByAppt || !S.receptionByPatient) {
+    let saved = {};
+    try { saved = JSON.parse(localStorage.getItem('clinic_reception_v1') || '{}'); } catch {}
+    S.receptionByAppt = saved.byAppt || {};
+    S.receptionByPatient = saved.byPatient || {};
+  }
+  return { byAppt: S.receptionByAppt, byPatient: S.receptionByPatient };
+}
+
+function getReceptionForAppt(a) {
+  const { byAppt } = getReceptionStore();
+  const cur = byAppt[a.id];
+  if (cur) return cur;
+  const nowHm = new Date().toLocaleTimeString('es-AR', { hour: '2-digit', minute: '2-digit', hour12: false });
+  return {
+    apptId: a.id,
+    patientId: a.patientId,
+    arrived: false,
+    arrivalTime: nowHm,
+    firstTime: a.type === 'CONSULTATION' ? 'SI' : 'NO',
+    paidDeposit: 'NO',
+    depositAmount: '',
+    totalAmount: '',
+    currency: isMattioliBrand() ? 'USD' : 'ARS',
+    paymentMethod: 'EFECTIVO',
+    billingSent: false
+  };
+}
+
+function saveReceptionForAppt(a, patch) {
+  const store = getReceptionStore();
+  const next = { ...getReceptionForAppt(a), ...patch, apptId: a.id, patientId: a.patientId, updatedAt: new Date().toISOString() };
+  store.byAppt[a.id] = next;
+  store.byPatient[a.patientId] = next;
+  try { localStorage.setItem('clinic_reception_v1', JSON.stringify(store)); } catch {}
+  if (S.jornadaDraft && S.jornadaDraft.patientId === a.patientId) {
+    Object.assign(S.jornadaDraft, {
+      arrivalTime: next.arrivalTime,
+      firstTime: next.firstTime,
+      paidDeposit: next.paidDeposit,
+      depositAmount: next.depositAmount,
+      totalAmount: next.totalAmount,
+      paymentMethod: next.paymentMethod,
+      billingSent: next.billingSent
+    });
+  }
+  return next;
+}
+
+function renderApptReceptionPanel(a) {
+  const r = getReceptionForAppt(a);
+  const resta = Math.max(0, Number(r.totalAmount || 0) - (r.paidDeposit === 'SI' ? Number(r.depositAmount || 0) : 0));
+  return `
+  <div class="appt-reception-inline" style="margin-top:8px;padding:10px 12px;border:1px solid #cce3d2;border-radius:10px;background:#f4faf6;text-align:left">
+    <div class="between" style="margin-bottom:8px;gap:8px;flex-wrap:wrap">
+      <div>
+        <strong style="color:#1b4c37;font-size:12.5px">0. Recepción y cobro</strong>
+        <span class="tiny muted" style="margin-left:6px">Lo carga recepción · Nathassha</span>
+      </div>
+      <button type="button" class="btn small primary" data-action="appt-send-billing" data-id="${a.id}">${r.billingSent ? '✓ Enviado a Cobros' : 'Registrar y enviar a Cobros →'}</button>
+    </div>
+    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(115px,1fr));gap:8px;font-size:11.5px">
+      <div><label style="font-size:10.5px">Hora de llegada</label><input type="time" class="field-input" data-rec-appt="${a.id}" data-rec-field="arrivalTime" value="${esc(r.arrivalTime)}"></div>
+      <div><label style="font-size:10.5px">¿Primera vez?</label><select class="field-input" data-rec-appt="${a.id}" data-rec-field="firstTime"><option value="NO" ${r.firstTime === 'NO' ? 'selected' : ''}>No</option><option value="SI" ${r.firstTime === 'SI' ? 'selected' : ''}>Sí</option></select></div>
+      <div><label style="font-size:10.5px">¿Pagó seña?</label><select class="field-input" data-rec-appt="${a.id}" data-rec-field="paidDeposit"><option value="NO" ${r.paidDeposit === 'NO' ? 'selected' : ''}>No</option><option value="SI" ${r.paidDeposit === 'SI' ? 'selected' : ''}>Sí</option></select></div>
+      <div><label style="font-size:10.5px">Monto de la seña</label><input type="number" class="field-input" data-rec-appt="${a.id}" data-rec-field="depositAmount" value="${esc(r.depositAmount)}" placeholder="0"></div>
+      <div><label style="font-size:10.5px">Total de la jornada</label><input type="number" class="field-input" data-rec-appt="${a.id}" data-rec-field="totalAmount" value="${esc(r.totalAmount)}" placeholder="0"></div>
+      <div><label style="font-size:10.5px">Resta pagar</label><input type="text" readonly id="appt-resta-${a.id}" class="field-input" value="${esc(r.currency)} ${resta.toLocaleString('es-AR')}" style="background:#eef2ef;font-weight:700"></div>
+      <div><label style="font-size:10.5px">Medio de pago</label><select class="field-input" data-rec-appt="${a.id}" data-rec-field="paymentMethod"><option value="EFECTIVO" ${r.paymentMethod === 'EFECTIVO' ? 'selected' : ''}>Efectivo</option><option value="TRANSFERENCIA" ${r.paymentMethod === 'TRANSFERENCIA' ? 'selected' : ''}>Transferencia</option><option value="MERCADOPAGO" ${r.paymentMethod === 'MERCADOPAGO' ? 'selected' : ''}>Mercado Pago</option><option value="TARJETA" ${r.paymentMethod === 'TARJETA' ? 'selected' : ''}>Tarjeta</option></select></div>
+    </div>
+  </div>`;
+}
+
 function scheduleView() {
   const agendas = S.data?.agendas?.length ? S.data.agendas : [
     { id: 'ag-med', name: 'Consultorios Médicos', type: 'MEDICAL', color: '#1b4c37' },
@@ -4491,11 +4565,16 @@ function scheduleView() {
             ${items.map(a => {
               const p = patientBy(a.patientId);
               const doc = doctorBy(a.doctorId);
+              const rec = getReceptionForAppt(a);
+              const isRecOpen = S.expandedReceptionApptId === a.id;
               return `
               <div class="treatment-card">
                 <div class="treatment-card-top">
                   <span class="treatment-card-time">${icon('clock', 13)} ${fmtTime(a.startAt)} hs <small style="font-weight:400;color:#7a8c7e">(${a.duration} min)</small></span>
-                  ${badge(a.status)}
+                  <div class="flex" style="gap:4px;flex-wrap:wrap">
+                    ${rec.arrived && a.status !== 'IN_PROGRESS' && a.status !== 'COMPLETED' ? '<span class="badge amber">Llegó · en recepción</span>' : ''}
+                    ${badge(a.status)}
+                  </div>
                 </div>
                 <div style="cursor:pointer" data-action="appointment-detail" data-id="${a.id}">
                   <div class="treatment-card-patient">${esc(nameOf(p))}</div>
@@ -4510,10 +4589,12 @@ function scheduleView() {
                 </div>
                 ${a.notes ? `<div class="treatment-card-notes"><strong>Fin / Detalle:</strong> ${esc(a.notes)}</div>` : ''}
                 <div class="treatment-card-actions">
+                  <button type="button" class="btn small ${isRecOpen ? 'primary' : ''}" data-action="toggle-appt-reception" data-id="${a.id}" title="Cargar llegada y cobro en recepción">${icon('wallet', 13)} 0. Recepción y cobro</button>
                   <button class="btn small ghost" data-action="appointment-detail" data-id="${a.id}" title="Ver detalle del turno">${icon('eye', 13)} Detalle</button>
                   <button class="btn small" data-action="reschedule" data-id="${a.id}" title="Reprogramar horario">${icon('calendar', 13)} Reprogramar</button>
                   <button class="icon-btn" data-action="send-wa-reminder" data-id="${a.id}" title="Enviar recordatorio WhatsApp">${icon('phone', 13)}</button>
                 </div>
+                ${isRecOpen ? renderApptReceptionPanel(a) : ''}
               </div>`;
             }).join('')}
           </div>
@@ -4545,16 +4626,25 @@ function scheduleView() {
             ${active.map(a => {
               const doc = doctorBy(a.doctorId);
               const p = patientBy(a.patientId);
-              return `<button class="slot-booking" data-action="appointment-detail" data-id="${a.id}">
-                ${avatar(nameOf(p))}
-                <span class="grow" style="text-align:left">
-                  <span class="patient-name">${esc(nameOf(p))}</span>
-                  <span class="patient-sub" style="display:block">
-                    <b>${badge(a.type)}</b> · ${esc(doc?.name || 'Profesional')}
-                  </span>
-                </span>
-                ${badge(a.status)}
-              </button>`;
+              const rec = getReceptionForAppt(a);
+              const isRecOpen = S.expandedReceptionApptId === a.id;
+              return `<div class="slot-booking-wrap" style="margin-bottom:6px">
+                <div style="display:flex;align-items:center;gap:6px">
+                  <button class="slot-booking grow" data-action="appointment-detail" data-id="${a.id}">
+                    ${avatar(nameOf(p))}
+                    <span class="grow" style="text-align:left">
+                      <span class="patient-name">${esc(nameOf(p))}</span>
+                      <span class="patient-sub" style="display:block">
+                        <b>${badge(a.type)}</b> · ${esc(doc?.name || 'Profesional')}
+                      </span>
+                    </span>
+                    ${rec.arrived && a.status !== 'IN_PROGRESS' && a.status !== 'COMPLETED' ? '<span class="badge amber" style="margin-right:4px">Llegó · en recepción</span>' : ''}
+                    ${badge(a.status)}
+                  </button>
+                  <button type="button" class="btn small ${isRecOpen ? 'primary' : ''}" data-action="toggle-appt-reception" data-id="${a.id}" title="0. Recepción y cobro">${icon('wallet', 12)} Recepción</button>
+                </div>
+                ${isRecOpen ? renderApptReceptionPanel(a) : ''}
+              </div>`;
             }).join('')}
             ${canBook ? `<button class="free-slot" data-action="new-appointment" data-time="${t}">${icon('plus', 12)} ${active.length || busy.length ? 'Otro profesional disponible' : 'Espacio disponible'}</button>` : ''}
           </div>
@@ -5472,9 +5562,9 @@ function renderSpecialtyClinicalPanel(p) {
                 ${ip.updatedAt ? `<span class="badge green">Guardado ${fmtDate(ip.updatedAt, true)}</span>` : ''}
               </div>
               <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:10px;font-size:12px">
-                ${ip.fase1 ? `<div style="background:#fff;border:1px solid #e2e8e2;border-radius:8px;padding:8px 10px"><b style="color:#0d6e66;display:block;margin-bottom:3px">Fase 1</b><div style="white-space:pre-wrap">${esc(ip.fase1)}</div></div>` : ''}
-                ${ip.fase2 ? `<div style="background:#fff;border:1px solid #e2e8e2;border-radius:8px;padding:8px 10px"><b style="color:#0d6e66;display:block;margin-bottom:3px">Fase 2</b><div style="white-space:pre-wrap">${esc(ip.fase2)}</div></div>` : ''}
-                ${ip.fase3 ? `<div style="background:#fff;border:1px solid #e2e8e2;border-radius:8px;padding:8px 10px"><b style="color:#9a7321;display:block;margin-bottom:3px">Fase 3</b><div style="white-space:pre-wrap">${esc(ip.fase3)}</div></div>` : ''}
+                ${ip.fase1 ? `<div style="background:#fff;border:1px solid #e2e8e2;border-radius:8px;padding:8px 10px"><b style="color:#0d6e66;display:block;margin-bottom:3px">${esc(ip.structuredProtocol?.fases?.[0]?.titulo || 'Fase 1')}</b><div style="white-space:pre-wrap">${esc(ip.fase1)}</div></div>` : ''}
+                ${ip.fase2 ? `<div style="background:#fff;border:1px solid #e2e8e2;border-radius:8px;padding:8px 10px"><b style="color:#0d6e66;display:block;margin-bottom:3px">${esc(ip.structuredProtocol?.fases?.[1]?.titulo || 'Fase 2')}</b><div style="white-space:pre-wrap">${esc(ip.fase2)}</div></div>` : ''}
+                ${ip.fase3 ? `<div style="background:#fff;border:1px solid #e2e8e2;border-radius:8px;padding:8px 10px"><b style="color:#9a7321;display:block;margin-bottom:3px">${esc(ip.structuredProtocol?.fases?.[2]?.titulo || 'Fase 3')}</b><div style="white-space:pre-wrap">${esc(ip.fase3)}</div></div>` : ''}
               </div>
             </div>
           ` : ''}
@@ -5486,9 +5576,9 @@ function renderSpecialtyClinicalPanel(p) {
               ${field('Frecuencia sugerida', 'frequency', 'text', val(ip.frequency, ''), 'placeholder="Ej: 1 o 2 veces por semana"', true)}
               ${area('⚠ PUNTOS DE ATENCIÓN (Leer antes de cada sesión)', 'puntosAtencion', val(ip.puntosAtencion, hceAllergies), 'style="height:84px" placeholder="Alergias, precauciones y controles de signos vitales de la HCE"')}
               ${area('Objetivos terapéuticos', 'objetivos', val(ip.objetivos, hceDiagnoses ? `Abordaje clínico según HCE: ${hceDiagnoses}` : hcePlan), 'style="height:84px" placeholder="Objetivos terapéuticos según evolución del paciente"')}
-              ${area('Fase 1 — Inducción, Tolerancia y Energía (Fórmula IV / Ampollas / Push)', 'fase1', val(ip.fase1, ''), 'style="height:84px" placeholder="Completar manualmente o con Generar con IA + Stock FEFO"')}
-              ${area('Fase 2 — Tejido Conectivo, Mitocondria y Carga Terapéutica', 'fase2', val(ip.fase2, ''), 'style="height:84px" placeholder="Fórmula Fase 2..."')}
-              ${area('Fase 3 — Sistema Nervioso Autónomo y Consolidación', 'fase3', val(ip.fase3, ''), 'style="height:78px" placeholder="Fórmula Fase 3..."')}
+              ${area(ip.structuredProtocol?.fases?.[0]?.titulo || 'Fase 1 — Inducción, Tolerancia y Energía (Fórmula IV / Ampollas / Push)', 'fase1', val(ip.fase1, ''), 'style="height:84px" placeholder="Completar manualmente o con Generar con IA + Stock FEFO"')}
+              ${area(ip.structuredProtocol?.fases?.[1]?.titulo || 'Fase 2 — Tejido Conectivo, Mitocondria y Carga Terapéutica', 'fase2', val(ip.fase2, ''), 'style="height:84px" placeholder="Fórmula Fase 2..."')}
+              ${area(ip.structuredProtocol?.fases?.[2]?.titulo || 'Fase 3 — Sistema Nervioso Autónomo y Consolidación', 'fase3', val(ip.fase3, ''), 'style="height:78px" placeholder="Fórmula Fase 3..."')}
               ${area('Instructivo de Enfermería & Monitoreo', 'instructivoEnfermeria', val(ip.instructivoEnfermeria, hcePlan), 'style="height:88px" placeholder="Indicaciones para enfermería y rotación FEFO"')}
               ${area('Plan de estudios / Seguimiento bioquímico', 'planEstudios', val(ip.planEstudios, hceStudies), 'style="height:64px" placeholder="Estudios registrados o solicitados en HCE"', true)}
             </div>
@@ -5598,6 +5688,87 @@ function specialtyView() {
   `;
 }
 
+function renderPolarH10EvolutionCard(allPatientRecords) {
+  const sessions = (allPatientRecords || [])
+    .filter(r => r.type === 'HOSPITAL_DE_DIA' && (Array.isArray(r.content?.hrvTable) || Array.isArray(r.content?.jornadaData?.polarRows)))
+    .sort((a, b) => String(a.createdAt || '').localeCompare(String(b.createdAt || '')))
+    .map((r, idx) => {
+      const rows = r.content?.hrvTable || r.content?.jornadaData?.polarRows || [];
+      const ini = rows[0] || {};
+      const fin = rows[1] || rows[0] || {};
+      return {
+        label: r.content?.sessionNumber ? `Ses. ${r.content.sessionNumber}` : `#${idx + 1}`,
+        date: fmtDate(r.createdAt),
+        hrIni: Number(ini.hr || 0),
+        hrFin: Number(fin.hr || 0),
+        rmIni: Number(ini.rmssd || 0),
+        rmFin: Number(fin.rmssd || 0),
+        sdIni: Number(ini.sdnn || 0),
+        sdFin: Number(fin.sdnn || 0),
+        pnnFin: fin.pnn50 ?? '—'
+      };
+    });
+  if (!sessions.length) return '';
+
+  const maxVal = Math.max(60, ...sessions.flatMap(s => [s.rmIni, s.rmFin, s.sdIni, s.sdFin]));
+  const w = Math.max(360, sessions.length * 88);
+  const h = 130;
+  const xFor = (i) => sessions.length === 1 ? w / 2 : 36 + (i * (w - 72)) / (sessions.length - 1);
+  const yFor = (v) => h - 22 - ((Math.max(0, v) / maxVal) * (h - 40));
+  const rmPts = sessions.map((s, i) => `${xFor(i).toFixed(1)},${yFor(s.rmFin || s.rmIni).toFixed(1)}`).join(' ');
+  const sdPts = sessions.map((s, i) => `${xFor(i).toFixed(1)},${yFor(s.sdFin || s.sdIni).toFixed(1)}`).join(' ');
+
+  return `
+  <section class="panel" style="margin-bottom:14px;border:1px solid #cce3d2;background:#f8fbf9">
+    <div class="panel-header" style="padding:12px 16px;flex-wrap:wrap;gap:8px">
+      <div>
+        <strong style="color:#0d6e66;font-size:13.5px">Evolución Autonómica Polar H10 · RMSSD & SDNN (ms)</strong>
+        <div class="tiny muted">${sessions.length} sesión(es) registradas (valores al cierre de jornada)</div>
+      </div>
+      <div class="flex" style="gap:10px;font-size:11px">
+        <span style="color:#0d6e66;font-weight:700">● RMSSD (ms)</span>
+        <span style="color:#1d4ed8;font-weight:700">● SDNN (ms)</span>
+      </div>
+    </div>
+    <div class="panel-body" style="padding:12px 16px">
+      <div style="overflow-x:auto;margin-bottom:10px">
+        <svg viewBox="0 0 ${w} ${h}" style="width:100%;max-width:${w}px;height:130px;background:#fff;border:1px solid #e2e8e2;border-radius:8px">
+          <line x1="28" y1="${yFor(maxVal / 2).toFixed(1)}" x2="${w - 16}" y2="${yFor(maxVal / 2).toFixed(1)}" stroke="#e2e8e2" stroke-dasharray="3 3"/>
+          ${sessions.length > 1 ? `<polyline fill="none" stroke="#0d6e66" stroke-width="2.5" points="${rmPts}"/>` : ''}
+          ${sessions.length > 1 ? `<polyline fill="none" stroke="#1d4ed8" stroke-width="2.5" points="${sdPts}"/>` : ''}
+          ${sessions.map((s, i) => {
+            const x = xFor(i);
+            const yR = yFor(s.rmFin || s.rmIni);
+            const yS = yFor(s.sdFin || s.sdIni);
+            return `
+              <circle cx="${x.toFixed(1)}" cy="${yR.toFixed(1)}" r="4" fill="#0d6e66"/>
+              <text x="${x.toFixed(1)}" y="${(yR - 7).toFixed(1)}" text-anchor="middle" font-size="9.5" fill="#0d6e66" font-weight="700">${s.rmFin || s.rmIni}</text>
+              <circle cx="${x.toFixed(1)}" cy="${yS.toFixed(1)}" r="4" fill="#1d4ed8"/>
+              <text x="${x.toFixed(1)}" y="${(yS - 7).toFixed(1)}" text-anchor="middle" font-size="9.5" fill="#1d4ed8" font-weight="700">${s.sdFin || s.sdIni}</text>
+              <text x="${x.toFixed(1)}" y="${h - 6}" text-anchor="middle" font-size="9.5" fill="#64748b">${esc(s.label)}</text>
+            `;
+          }).join('')}
+        </svg>
+      </div>
+      <div class="table-wrap"><table class="table" style="font-size:11.5px">
+        <thead><tr><th>Sesión</th><th>Fecha</th><th>HR (Ini → Fin)</th><th>RMSSD (Ini → Fin)</th><th>SDNN (Ini → Fin)</th><th>pNN50 Fin</th></tr></thead>
+        <tbody>
+          ${sessions.map(s => `
+            <tr>
+              <td><b>${esc(s.label)}</b></td>
+              <td>${esc(s.date)}</td>
+              <td>${s.hrIni || '—'} → <b>${s.hrFin || '—'}</b> lpm</td>
+              <td>${s.rmIni || '—'} → <b style="color:#0d6e66">${s.rmFin || '—'}</b> ms</td>
+              <td>${s.sdIni || '—'} → <b style="color:#1d4ed8">${s.sdFin || '—'}</b> ms</td>
+              <td>${esc(String(s.pnnFin))}%</td>
+            </tr>
+          `).join('')}
+        </tbody>
+      </table></div>
+    </div>
+  </section>`;
+}
+
 function renderComparativeEvolutionPanel(p, allPatientRecords) {
   const patientPortalRecords = allPatientRecords.filter(r =>
     r.uploadedVia === 'PORTAL_PACIENTES' ||
@@ -5704,6 +5875,7 @@ function renderComparativeEvolutionPanel(p, allPatientRecords) {
           <button class="text-link tiny" data-action="omni-tab" data-value="signos-vitales">Ver curva de signos vitales ${icon('arrow', 11)}</button>
         </div>
       ` : ''}
+      ${renderPolarH10EvolutionCard(allPatientRecords)}
     </div>
   </section>`;
 }
@@ -6001,7 +6173,7 @@ function recordsView() {
                   </div>`).join('') || empty('Sin consentimientos registrados', 'No hay consentimientos informados emitidos para este paciente.', btn('Emitir primer consentimiento', 'new-consent', 'plus', 'small', `data-patient-id="${p.id}"`))}
                 </div>
               </section>
-            ` : (omniTab === 'evoluciones' ? `
+            ` : (omniTab === 'signos-vitales' ? renderPolarH10EvolutionCard(allPatientRecords) : omniTab === 'evoluciones' ? `
               <div class="flex" style="gap:8px;margin-bottom:14px;align-items:center;flex-wrap:wrap;justify-content:space-between">
                 <div class="flex" style="gap:8px;align-items:center;flex-wrap:wrap">
                   <span style="font-size:12px;font-weight:600;color:#64748b">Sector Clínico:</span>
@@ -8101,6 +8273,14 @@ async function importIntegrativeProtocolJson(patientId, file) {
     const campos = parsed.campos || {};
     const mh = pat.medicalHistory || {};
     const prevIp = mh.integrativePlan || {};
+    const checkKeys = ['etapaTitulo', 'therapy', 'supplements', 'puntosAtencion', 'objetivos', 'fase1', 'fase2', 'fase3', 'instructivoEnfermeria', 'planEstudios'];
+    const hasExisting = checkKeys.some(k => {
+      const domVal = document.querySelector(`form[data-form="specialty-integrative"][data-id="${pat.id}"] [name="${k}"]`)?.value;
+      return String(domVal ?? prevIp[k] ?? '').trim().length > 0;
+    });
+    if (hasExisting && !confirm('Este paciente ya tiene datos cargados en el protocolo. ¿Deseás reemplazarlos con el archivo .json?')) {
+      return;
+    }
     const nextIp = {
       ...prevIp,
       ...campos,
@@ -9584,18 +9764,59 @@ function buildJornadaDraft(p) {
   const fase = fases.find(f => Array.isArray(f.sesiones) && f.sesiones.includes(sesNum)) || fases[0] || null;
   const allergyTxt = String(mh.allergies || '').toLowerCase();
 
+  const invList = (S.data?.inventory || [])
+    .filter(x => Number(x.quantity || 0) > 0)
+    .sort((a, b) => String(a.expiryDate || '9999').localeCompare(String(b.expiryDate || '9999')));
+
+  const resolveFefoLot = (it) => {
+    const skus = [];
+    if (Array.isArray(it.stock)) skus.push(...it.stock.map(s => String(s.sku || s.codigo || '').toUpperCase()).filter(Boolean));
+    if (Array.isArray(it.por_producto)) skus.push(...it.por_producto.map(p => String(p.sku || p.codigo || '').toUpperCase()).filter(Boolean));
+    if (it.sku) skus.push(String(it.sku).toUpperCase());
+    if (skus.length) {
+      const bySku = invList.find(x => skus.includes(String(x.sku || '').toUpperCase()));
+      if (bySku) return bySku;
+    }
+    const q = String(it.activo || '').toLowerCase().split('(')[0].trim();
+    if (!q || q.length < 3) return null;
+    return invList.find(x => String(x.name || '').toLowerCase().includes(q)) || null;
+  };
+
   const mapItem = (it, group) => {
     const escMatch = Array.isArray(it.escalado) ? it.escalado.find(e => Number(e.sesion) === sesNum) : null;
-    const dosis = escMatch?.dosis || it.dosis || '';
-    const ml = escMatch?.ml !== undefined ? escMatch.ml : (it.ml !== undefined ? it.ml : null);
-    const verifyStock = ml === null && /verificar|lsf stock/i.test(String(it.concentracion || ''));
+    let dosis = escMatch?.dosis || it.dosis || '';
+    let ml = escMatch?.ml !== undefined ? escMatch.ml : (it.ml !== undefined ? it.ml : null);
+    let conc = String(it.concentracion || '');
+    const fefoLot = resolveFefoLot(it);
+    if (Array.isArray(it.por_producto) && it.por_producto.length) {
+      const lotText = `${fefoLot?.name || ''} ${fefoLot?.notes || ''}`.toLowerCase();
+      const supMatch = fefoLot
+        ? it.por_producto.find(pp => (pp.sku && String(pp.sku).toUpperCase() === String(fefoLot.sku || '').toUpperCase())
+          || (/similia/i.test(lotText) && /similia/i.test(`${pp.laboratorio || ''} ${pp.proveedor || ''} ${pp.producto || ''}`))
+          || (/santa catalina/i.test(lotText) && /santa catalina/i.test(`${pp.laboratorio || ''} ${pp.proveedor || ''} ${pp.producto || ''}`)))
+        : null;
+      const picked = supMatch || it.por_producto.find(pp => pp.ml !== undefined && pp.ml !== null) || it.por_producto[0];
+      if (picked) {
+        const pEsc = Array.isArray(picked.escalado) ? picked.escalado.find(e => Number(e.sesion) === sesNum) : null;
+        if (pEsc?.dosis) dosis = pEsc.dosis;
+        else if (picked.dosis && !dosis) dosis = picked.dosis;
+        if (pEsc?.ml !== undefined) ml = pEsc.ml;
+        else if (picked.ml !== undefined && picked.ml !== null) ml = picked.ml;
+        if (picked.concentracion) conc = String(picked.concentracion);
+      }
+    }
+    if (fefoLot) {
+      const lotLabel = `${fefoLot.name}${fefoLot.lotNumber || fefoLot.lot ? ` · Lote ${fefoLot.lotNumber || fefoLot.lot}` : ''}`;
+      conc = conc ? `${conc} (${lotLabel})` : lotLabel;
+    }
+    const verifyStock = ml === null && /verificar|lsf stock/i.test(conc);
     const activo = String(it.activo || '');
     const allergyHit = Boolean(allergyTxt && activo.length > 3 && allergyTxt.includes(activo.toLowerCase().split(' ')[0]));
     return {
       id: 'jit-' + makeId().slice(0, 6),
       group,
       activo,
-      concentracion: String(it.concentracion || ''),
+      concentracion: conc,
       protoDosis: dosis,
       protoMl: ml,
       dosis,
@@ -9610,21 +9831,22 @@ function buildJornadaDraft(p) {
     };
   };
 
+  const savedRec = getReceptionStore().byPatient[p.id] || null;
   const nowHm = new Date().toLocaleTimeString('es-AR', { hour: '2-digit', minute: '2-digit', hour12: false });
   return {
     patientId: p.id,
     sessionNumber: sesNum,
     faseNumero: fase?.numero || 1,
     faseTitulo: fase?.titulo || mh.integrativePlan?.etapaTitulo || 'Sin protocolo JSON importado',
-    // Stage 0: Reception
-    arrivalTime: nowHm,
-    firstTime: 'NO',
-    paidDeposit: 'NO',
-    depositAmount: '',
-    totalAmount: '',
-    currency: isMattioliBrand() ? 'USD' : 'ARS',
-    paymentMethod: 'EFECTIVO',
-    billingSent: false,
+    // Stage 0: Reception (synced from Agenda if loaded there)
+    arrivalTime: savedRec?.arrivalTime || nowHm,
+    firstTime: savedRec?.firstTime || 'NO',
+    paidDeposit: savedRec?.paidDeposit || 'NO',
+    depositAmount: savedRec?.depositAmount || '',
+    totalAmount: savedRec?.totalAmount || '',
+    currency: savedRec?.currency || (isMattioliBrand() ? 'USD' : 'ARS'),
+    paymentMethod: savedRec?.paymentMethod || 'EFECTIVO',
+    billingSent: Boolean(savedRec?.billingSent),
     // Nursing bar
     attStart: '',
     attEnd: '',
@@ -12885,6 +13107,40 @@ document.addEventListener('click', async e => {
       case 'patient-detail': patientDetail(id); break;
       case 'new-appointment': appointmentForm({ time: el.dataset.time, date: el.dataset.date, patientId: el.dataset.patientId }); break;
       case 'appointment-detail': appointmentDetail(id); break;
+      case 'toggle-appt-reception': {
+        const a = (S.data?.appointments || []).find(x => x.id === id);
+        if (!a) break;
+        if (S.expandedReceptionApptId === id) {
+          S.expandedReceptionApptId = null;
+        } else {
+          S.expandedReceptionApptId = id;
+          saveReceptionForAppt(a, { arrived: true });
+        }
+        contentOnly();
+        break;
+      }
+      case 'appt-send-billing': {
+        const a = (S.data?.appointments || []).find(x => x.id === id);
+        if (!a) break;
+        const r = getReceptionForAppt(a);
+        const resta = Math.max(0, Number(r.totalAmount || 0) - (r.paidDeposit === 'SI' ? Number(r.depositAmount || 0) : 0));
+        const amt = resta > 0 ? resta : Number(r.totalAmount || 0);
+        if (!amt || amt <= 0) { toast('Ingresá el Total de la jornada primero.', true); break; }
+        await api('/api/payments', 'POST', {
+          movementType: 'INCOME',
+          category: r.paidDeposit === 'SI' ? 'DEPOSIT' : 'FULL_PAYMENT',
+          patientId: a.patientId,
+          amount: amt,
+          method: r.paymentMethod || 'EFECTIVO',
+          reference: `Recepción Agenda · ${fmtTime(a.startAt)} hs (${r.currency} ${amt})`
+        });
+        await api('/api/appointments/' + a.id, 'PATCH', { status: 'IN_PROGRESS' });
+        saveReceptionForAppt(a, { arrived: true, billingSent: true });
+        await refresh();
+        contentOnly();
+        toast(`Cobro enviado a Facturación y Presupuestos (${r.currency} ${amt}) · Turno en atención.`);
+        break;
+      }
       case 'reschedule': appointmentForm({ id }); break;
       case 'prev-date': S.date = plusDays(S.date, S.calendar === 'week' ? -7 : -1); contentOnly(); break;
       case 'next-date': S.date = plusDays(S.date, S.calendar === 'week' ? 7 : 1); contentOnly(); break;
@@ -14686,6 +14942,17 @@ document.addEventListener('change', async e => {
     S.selectedPatient = e.target.value || null;
     S.jornadaDraft = null;
     contentOnly();
+    return;
+  }
+  if (e.target?.dataset?.recAppt && e.target?.dataset?.recField) {
+    const a = (S.data?.appointments || []).find(x => x.id === e.target.dataset.recAppt);
+    if (!a) return;
+    const next = saveReceptionForAppt(a, { arrived: true, [e.target.dataset.recField]: e.target.value });
+    const restaEl = document.getElementById(`appt-resta-${a.id}`);
+    if (restaEl) {
+      const rVal = Math.max(0, Number(next.totalAmount || 0) - (next.paidDeposit === 'SI' ? Number(next.depositAmount || 0) : 0));
+      restaEl.value = `${next.currency} ${rVal.toLocaleString('es-AR')}`;
+    }
     return;
   }
   if (e.target?.dataset?.jField || e.target?.dataset?.jCheck || e.target?.dataset?.jItem || e.target?.dataset?.jPolar) {
