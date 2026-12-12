@@ -4196,7 +4196,30 @@ function preconsultaPage(clinicId) {
     </div>`;
 }
 
+const PROJECT_PAUSED = true;
+
+function renderProjectPausedScreen() {
+  const root = $('#app');
+  if (!root) return;
+  root.innerHTML = `
+    <div style="min-height:100vh;display:flex;align-items:center;justify-content:center;background:#15372f;padding:24px;font-family:Inter,system-ui,-apple-system,sans-serif;">
+      <div style="max-width:440px;width:100%;background:#ffffff;border-radius:18px;padding:34px 28px;text-align:center;box-shadow:0 24px 60px rgba(0,0,0,0.32);">
+        <div style="width:52px;height:52px;border-radius:14px;background:#eaf4eb;color:#15372f;display:inline-flex;align-items:center;justify-content:center;margin-bottom:16px">
+          ${brandLogoSvg(26, '#15372f')}
+        </div>
+        <h1 style="font-size:21px;font-weight:750;color:#15372f;margin:0 0 10px">Plataforma en pausa</h1>
+        <p style="font-size:13.5px;color:#526058;line-height:1.6;margin:0 0 18px">
+          El sistema se encuentra temporalmente deshabilitado. Ningún perfil tiene acceso habilitado hasta nuevo aviso.
+        </p>
+        <div style="display:inline-flex;align-items:center;gap:8px;padding:8px 14px;border-radius:999px;background:#fef3c7;color:#92400e;font-size:12px;font-weight:700">
+          ● Acceso suspendido temporalmente
+        </div>
+      </div>
+    </div>`;
+}
+
 function render() {
+  if (PROJECT_PAUSED) return renderProjectPausedScreen();
   if (S.view === 'preconsulta' || location.pathname.startsWith('/preconsulta') || new URLSearchParams(location.search).get('preconsulta') === '1') {
     return preconsultaPage(S.portal?.clinicId);
   }
@@ -15433,6 +15456,15 @@ function startRealtimeSync() {
 }
 
 async function boot() {
+  if (PROJECT_PAUSED) {
+    S.session = null;
+    try {
+      localStorage.removeItem('clinic_session');
+      localStorage.removeItem('portal_token');
+    } catch {}
+    renderProjectPausedScreen();
+    return;
+  }
   const qs = new URLSearchParams(window.location.search);
   const verifyCuir = qs.get('verify_rx');
   if (verifyCuir) {
