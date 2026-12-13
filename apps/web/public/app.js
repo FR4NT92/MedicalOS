@@ -39,6 +39,7 @@ const titles = {
   records: 'Historia clínica',
   staff: 'Equipo y Personal',
   inventory: 'Inventario e insumos',
+  branches: 'Sucursales & Sedes',
   billing: 'Facturación y Presupuestos',
   saasBilling: 'Cobros y Suscripciones',
   analytics: 'Rendimiento',
@@ -172,8 +173,44 @@ const CLINIC_PROFILES = {
       { key: 'light', label: 'Fotobiomodulación', icon: 'sun' },
       { key: 'soap', label: 'Plantilla SOAP', icon: 'file' }
     ]
+  },
+  FERTILITY: {
+    key: 'FERTILITY',
+    label: 'Fertilidad & Reproducción Asistida',
+    badge: 'blue',
+    defaultSpecialty: 'Medicina Reproductiva y Fertilidad',
+    description: 'Reserva ovárica, evaluación de pareja, ciclos FIV/ICSI/IIU, monitoreo folicular, punción y Beta-hCG.',
+    features: { home: true, schedule: true, patients: true, records: true, hospitalDay: true, pipeline: true, inventory: true, billing: true, staff: true, analytics: true, integrations: true, settings: true },
+    templates: [
+      { key: 'fertility_cycle', label: 'Ciclo FIV / ICSI / IIU', icon: 'activity' },
+      { key: 'follicular', label: 'Monitoreo Folicular', icon: 'clock' },
+      { key: 'couple_eval', label: 'Evaluación de Pareja & AMH', icon: 'file' },
+      { key: 'soap', label: 'Plantilla SOAP', icon: 'file' }
+    ]
+  },
+  ELDER_CARE: {
+    key: 'ELDER_CARE',
+    label: 'Cuidado de Adultos Mayores',
+    badge: 'green',
+    defaultSpecialty: 'Geriatría y Cuidados Domiciliarios',
+    description: 'Valoración geriátrica (Barthel, Morse, Braden), guardias de cuidadores, medicación por turno y reporte familiar.',
+    features: { home: true, schedule: true, patients: true, records: true, hospitalDay: false, pipeline: true, inventory: true, billing: true, staff: true, analytics: true, integrations: true, settings: true },
+    templates: [
+      { key: 'geriatric', label: 'Valoración Geriátrica Integral', icon: 'file' },
+      { key: 'shift_log', label: 'Parte de Guardia (Cuidador)', icon: 'clock' },
+      { key: 'meds_shift', label: 'Control de Medicación', icon: 'activity' },
+      { key: 'soap', label: 'Plantilla SOAP', icon: 'file' }
+    ]
   }
 };
+
+function getClinicBranches() {
+  return Array.isArray(S.data?.settings?.branches) ? S.data.settings.branches : [];
+}
+
+function isMultiBranch() {
+  return getClinicBranches().length > 1 || Boolean(S.data?.settings?.multiBranch);
+}
 
 function getClinicProfile(settingsObj = S.data?.settings) {
   const key = settingsObj?.specialtyProfile || 'INTEGRATIVE';
@@ -2940,6 +2977,8 @@ function specialtyNavLabel() {
   if (k === 'AESTHETIC_SURGERY') return 'Quirófano & Pre-Op';
   if (k === 'NUTRITION') return 'Antropometría';
   if (k === 'INTEGRATIVE') return 'Protocolo Integrativo';
+  if (k === 'FERTILITY') return 'Fertilidad & Ciclos';
+  if (k === 'ELDER_CARE') return 'Cuidados & Geriatría';
   return 'Triaje & Control';
 }
 
@@ -3007,6 +3046,7 @@ function shell() {
               <div class="nav-section">
                 <div class="nav-group">Gestión & Operaciones</div>
                 ${hasFeature('inventory') ? navItem('inventory', 'box', (d?.inventory || []).filter(i => i.quantity <= i.minQuantity).length) : ''}
+                ${isMultiBranch() ? navItem('branches', 'home', getClinicBranches().length) : ''}
                 ${hasFeature('billing') ? navItem('billing', 'wallet') : ''}
                 ${navItem('staff', 'usercheck', (d?.staff || []).length || (d?.doctors || []).length)}
               </div>
@@ -3060,6 +3100,12 @@ function shell() {
           </div>
         </div>
         <div class="top-actions">
+          ${(!isAdmin && isMultiBranch()) ? `
+            <select data-change="select-branch" aria-label="Sucursal activa" style="padding:6px 10px;border-radius:8px;border:1px solid #d5dfd8;background:#fff;font-size:12px;max-width:190px">
+              <option value="ALL" ${(!S.selectedBranch || S.selectedBranch === 'ALL') ? 'selected' : ''}>Todas las sedes (${getClinicBranches().length})</option>
+              ${getClinicBranches().map(br => `<option value="${esc(br.id)}" ${S.selectedBranch === br.id ? 'selected' : ''}>${esc(br.code ? `${br.code} · ${br.name}` : br.name)}</option>`).join('')}
+            </select>
+          ` : ''}
           ${!isAdmin ? `<form class="global-search" data-form="global-search">${icon('search', 14)}<input id="global-search" name="query" aria-label="Buscar paciente" placeholder="Buscar paciente…"><span class="key">/</span></form>` : ''}
           <div class="mode-indicator"><i class="dot online"></i> Sistema Activo</div>
           <span class="avatar top-avatar">${esc(initials(u.name))}</span>
@@ -3095,6 +3141,7 @@ function content() {
     specialty: specialtyView,
     staff: staffView,
     inventory: inventoryView,
+    branches: branchesView,
     billing: billingView,
     saasBilling: saasBillingView,
     analytics: analyticsView,
@@ -4530,6 +4577,57 @@ function renderApptReceptionPanel(a) {
   </div>`;
 }
 
+function branchesView() {
+  const branches = getClinicBranches();
+  const q = (S.branchSearch || '').toLowerCase().trim();
+  const visible = branches.filter(br =>
+    !q || [br.name, br.code, br.city].some(x => String(x || '').toLowerCase().includes(q))
+  );
+  const appts = S.data?.appointments || [];
+  const doctors = S.data?.doctors || [];
+  const activeCount = branches.filter(b => b.status !== 'INACTIVE').length;
+  const activeBranch = branches.find(b => b.id === S.selectedBranch);
+
+  return heading(`Sucursales & Sedes (${branches.length})`,
+    activeBranch ? `Vista filtrada en sede: ${activeBranch.code ? activeBranch.code + ' · ' : ''}${activeBranch.name}` : 'Control centralizado de las sedes operativas de la clínica.',
+    S.selectedBranch && S.selectedBranch !== 'ALL' ? `<button type="button" class="btn small" data-action="pick-branch" data-id="ALL">Ver todas las sedes (${branches.length})</button>` : ''
+  ) + `
+  <div class="stats">
+    ${stat('Total de Sucursales', branches.length, 'home', `${activeCount} sedes operativas`)}
+    ${stat('Turnos en Agenda', appts.filter(a => a.status !== 'CANCELLED').length, 'calendar', 'Red multi-sede')}
+    ${stat('Equipo Profesional', doctors.length, 'usercheck', 'Profesionales registrados')}
+    ${stat('Sede Activa', activeBranch ? (activeBranch.code || activeBranch.name) : 'Todas', 'activity', activeBranch ? (activeBranch.city || 'Activa') : 'Vista consolidada', Boolean(activeBranch))}
+  </div>
+  <section class="panel" style="padding:16px 18px">
+    <div class="between" style="margin-bottom:14px;gap:12px;flex-wrap:wrap">
+      <div>
+        <h2 style="margin:0">Red de Sucursales (${visible.length} de ${branches.length})</h2>
+        <p class="panel-sub" style="margin:2px 0 0">Seleccioná una sede para enfocar la operación o consultá su estado general.</p>
+      </div>
+      <div class="omni-search-box" style="max-width:340px;flex:1;min-width:220px">
+        <span class="omni-search-icon">${icon('search', 14)}</span>
+        <input id="branch-search-input" type="search" class="omni-search-input" data-input="branch-search" placeholder="Buscar sucursal, código o zona..." value="${esc(S.branchSearch || '')}">
+      </div>
+    </div>
+    <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:12px">
+      ${visible.map((br, i) => {
+        const isSel = S.selectedBranch === br.id;
+        return `<div style="border:${isSel ? '1.5px solid #1b4c37' : '1px solid #e2e8e2'};border-radius:12px;padding:12px 14px;background:${isSel ? '#f2faf5' : '#fff'}">
+          <div class="between" style="margin-bottom:6px;gap:6px">
+            <span class="badge ${isSel ? 'green' : 'gray'}">${esc(br.code || `SUC-${String(i + 1).padStart(2, '0')}`)}</span>
+            <span class="badge ${br.status === 'INACTIVE' ? 'red' : 'green'}">${br.status === 'INACTIVE' ? 'Pausada' : 'Operativa'}</span>
+          </div>
+          <div style="font-weight:750;font-size:14px;color:#18362b">${esc(br.name)}</div>
+          <div class="tiny muted" style="margin:2px 0 10px">${esc(br.city || 'Sede Regional')}</div>
+          <button type="button" class="btn small ${isSel ? 'primary' : ''}" data-action="pick-branch" data-id="${esc(br.id)}" style="width:100%;justify-content:center">
+            ${isSel ? '✓ Sede Seleccionada' : 'Operar en esta Sede'}
+          </button>
+        </div>`;
+      }).join('') || empty('Sin resultados', 'No se encontraron sucursales con ese criterio.')}
+    </div>
+  </section>`;
+}
+
 function scheduleView() {
   const agendas = S.data?.agendas?.length ? S.data.agendas : [
     { id: 'ag-med', name: 'Consultorios Médicos', type: 'MEDICAL', color: '#1b4c37' },
@@ -5508,6 +5606,121 @@ function renderSpecialtyClinicalPanel(p) {
             </div>
             <div class="dialog-actions" style="margin-top:12px">
               <button class="btn primary" type="submit">${icon('check', 15)} Guardar Mediciones</button>
+            </div>
+          </form>
+        </div>
+      </section>`;
+  }
+
+  if (prof.key === 'FERTILITY') {
+    const fc = mh.fertilityCycle || {};
+    return `
+      <section class="panel" style="margin-bottom:14px">
+        <div class="panel-header">
+          <div>
+            <h2>Evaluación de Fertilidad, Reserva Ovárica & Ciclo Reproductivo</h2>
+            <p class="panel-sub">Seguimiento reproductivo integral de ${esc(nameOf(p))}.</p>
+          </div>
+          ${fc.updatedAt ? `<span class="badge blue">Actualizado: ${fmtDate(fc.updatedAt)}</span>` : ''}
+        </div>
+        <div class="panel-body">
+          <form data-form="specialty-fertility" data-id="${p.id}">
+            <div class="form-grid">
+              ${field('AMH (Hormona Antimülleriana · ng/mL)', 'amh', 'text', fc.amh || '', 'placeholder="Ej: 1.85 ng/mL"')}
+              ${field('FSH / LH / Estradiol (Día 2-3)', 'hormones', 'text', fc.hormones || '', 'placeholder="Ej: FSH 6.4 · LH 4.8 · E2 42"')}
+              ${field('Recuento Folicular Antral (RFA)', 'rfa', 'text', fc.rfa || '', 'placeholder="Ej: OD 7 + OI 6 = 13 folículos"')}
+              ${field('Espermograma / Factor Masculino', 'spermogram', 'text', fc.spermogram || '', 'placeholder="Normozoospermia / REM / Fragmentación"')}
+              ${field('Histerosalpingografía / Cariotipo', 'hsg', 'text', fc.hsg || '', 'placeholder="Trompas permeables / 46,XX"')}
+              ${selectField('Tipo de Tratamiento / Ciclo', 'cycleType', [
+                ['ESTUDIO', 'Evaluación Diagnóstica Inicial'],
+                ['IIU', 'Inseminación Intrauterina (IIU)'],
+                ['FIV', 'Fecundación In Vitro (FIV)'],
+                ['ICSI', 'ICSI (Inyección Intracitoplasmática)'],
+                ['CRIO', 'Criopreservación de Ovocitos / Embriones'],
+                ['OVODONACION', 'Ovodonación / Embriodonación']
+              ], fc.cycleType || 'FIV')}
+              ${field('Protocolo de Estimulación & Dosis', 'stimulation', 'text', fc.stimulation || '', 'placeholder="Ej: Antagonista GnRH · FSHr 225 UI/día"')}
+              ${field('Monitoreo Folicular & Endometrio (mm)', 'monitoring', 'text', fc.monitoring || '', 'placeholder="Ej: Día 8 · 5 folículos 15-17mm · Endometrio 9.5mm trilaminar"')}
+              ${field('Punción / Ovocitos / Embriones', 'retrieval', 'text', fc.retrieval || '', 'placeholder="Ej: 9 ovocitos MII · 4 blastocistos vitrificados"')}
+              ${field('Transferencia & Resultado Beta-hCG', 'betaHcg', 'text', fc.betaHcg || '', 'placeholder="Ej: Transferencia 1 blastocisto · Beta-hCG Día 14"')}
+              ${area('Evolución Reproductiva & Indicaciones', 'notes', fc.notes || '', 'placeholder="Indicaciones de soporte de fase lútea, genética PGT-A o próximos pasos..."')}
+            </div>
+            <div class="dialog-actions" style="margin-top:12px">
+              <button class="btn primary" type="submit">${icon('check', 15)} Guardar Ciclo de Fertilidad</button>
+            </div>
+          </form>
+        </div>
+      </section>`;
+  }
+
+  if (prof.key === 'ELDER_CARE') {
+    const ec = mh.elderCarePlan || {};
+    const logs = Array.isArray(mh.elderCareLogs) ? mh.elderCareLogs : [];
+    return `
+      <section class="panel" style="margin-bottom:14px">
+        <div class="panel-header">
+          <div>
+            <h2>Valoración Geriátrica Integral & Plan de Cuidados</h2>
+            <p class="panel-sub">Escalas funcionales, riesgo de caídas y coordinación de cuidadores para ${esc(nameOf(p))}.</p>
+          </div>
+          ${ec.updatedAt ? `<span class="badge green">Actualizado: ${fmtDate(ec.updatedAt)}</span>` : ''}
+        </div>
+        <div class="panel-body">
+          <form data-form="specialty-eldercare" data-id="${p.id}">
+            <div class="form-grid">
+              ${field('Índice de Barthel (AVD · 0-100)', 'barthel', 'text', ec.barthel || '', 'placeholder="Ej: 75/100 (Dependencia leve)"')}
+              ${field('Escala de Caídas (Morse)', 'morse', 'text', ec.morse || '', 'placeholder="Ej: 45 pts (Riesgo moderado)"')}
+              ${field('Estado Cognitivo (Mini-Mental / Pfeiffer)', 'cognitive', 'text', ec.cognitive || '', 'placeholder="Ej: 24/30 · Orientado"')}
+              ${field('Riesgo Úlceras por Presión (Braden)', 'braden', 'text', ec.braden || '', 'placeholder="Ej: 18 pts · Cambios posturales c/3h"')}
+              ${field('Movilidad & Ayuda Técnica', 'mobility', 'text', ec.mobility || '', 'placeholder="Ej: Andador / Asistencia en baño"')}
+              ${field('Cuidador Asignado & Franja Horaria', 'caregiver', 'text', ec.caregiver || '', 'placeholder="Ej: María López · Turno Mañana 08-16 hs"')}
+              ${area('Esquema de Medicación por Turno & Pautas de Alarma', 'medSchedule', ec.medSchedule || '', 'placeholder="Mañana / Tarde / Noche · Control de TA, glucemia e hidratación..."')}
+            </div>
+            <div class="dialog-actions" style="margin-top:12px">
+              <button class="btn primary" type="submit">${icon('check', 15)} Guardar Valoración Geriátrica</button>
+            </div>
+          </form>
+        </div>
+      </section>
+
+      <section class="panel">
+        <div class="panel-header">
+          <div>
+            <h2>Bitácora de Guardias, Medicación & Reporte Familiar (${logs.length})</h2>
+            <p class="panel-sub">Registro diario de cuidados domiciliarios y evolución por turno.</p>
+          </div>
+        </div>
+        <div class="panel-body">
+          ${logs.length ? `
+            <div class="stack" style="gap:8px;margin-bottom:14px">
+              ${logs.slice(0, 10).map((lg, idx) => `
+                <div class="soap-item" style="padding:10px 14px;display:flex;justify-content:space-between;align-items:flex-start;gap:10px">
+                  <div>
+                    <div class="flex" style="gap:8px;flex-wrap:wrap;margin-bottom:4px">
+                      <span class="badge blue">${esc(lg.shift || 'Turno')}</span>
+                      <strong style="font-size:13px">${esc(lg.caregiver || 'Cuidador')}</strong>
+                      <span class="tiny muted">${fmtDate(lg.createdAt, true)}</span>
+                    </div>
+                    <div style="font-size:12.5px;color:#334155">
+                      <b>Medicación:</b> ${esc(lg.medsGiven || '—')} · <b>Hidratación/Ingesta:</b> ${esc(lg.intake || '—')}
+                    </div>
+                    ${lg.notes ? `<div class="tiny muted" style="margin-top:4px">${esc(lg.notes)}</div>` : ''}
+                  </div>
+                  <button type="button" class="icon-btn" data-action="delete-eldercare-log" data-id="${p.id}" data-idx="${idx}" style="color:#b91c1c" aria-label="Eliminar">${icon('close', 14)}</button>
+                </div>
+              `).join('')}
+            </div>
+          ` : `<div class="tiny muted" style="margin-bottom:12px">Sin partes de guardia registrados aún.</div>`}
+          <form data-form="add-eldercare-log" data-id="${p.id}" style="background:#f8fbf9;border:1px solid #d5e3d8;border-radius:12px;padding:12px">
+            <div class="form-grid">
+              ${selectField('Turno de Guardia', 'shift', [['MAÑANA', 'Mañana (06-14 hs)'], ['TARDE', 'Tarde (14-22 hs)'], ['NOCHE', 'Noche (22-06 hs)']], 'MAÑANA')}
+              ${field('Cuidador Responsable *', 'caregiver', 'text', ec.caregiver || '', 'required placeholder="Nombre del cuidador"')}
+              ${field('Medicación Administrada', 'medsGiven', 'text', '', 'placeholder="Ej: Toma completa 08:00 y 12:00"')}
+              ${field('Hidratación & Alimentación', 'intake', 'text', '', 'placeholder="Ej: 1.2L agua · Almuerzo completo"')}
+              ${area('Novedades / Reporte para Familiares', 'notes', '', 'placeholder="Estado anímico, movilidad, descanso, signos vitales..."')}
+            </div>
+            <div class="dialog-actions" style="margin-top:10px">
+              <button class="btn small primary" type="submit">${icon('plus', 13)} Registrar Parte de Guardia</button>
             </div>
           </form>
         </div>
@@ -13134,6 +13347,25 @@ document.addEventListener('click', async e => {
       case 'patient-detail': patientDetail(id); break;
       case 'new-appointment': appointmentForm({ time: el.dataset.time, date: el.dataset.date, patientId: el.dataset.patientId }); break;
       case 'appointment-detail': appointmentDetail(id); break;
+      case 'pick-branch': {
+        S.selectedBranch = id || 'ALL';
+        contentOnly();
+        toast(S.selectedBranch === 'ALL' ? 'Mostrando todas las sucursales.' : `Sede activa: ${getClinicBranches().find(b => b.id === S.selectedBranch)?.name || S.selectedBranch}`);
+        break;
+      }
+      case 'delete-eldercare-log': {
+        const pat = patientBy(id);
+        if (!pat) break;
+        const mh = pat.medicalHistory || {};
+        const list = Array.isArray(mh.elderCareLogs) ? [...mh.elderCareLogs] : [];
+        list.splice(Number(el.dataset.idx), 1);
+        await api(`/api/patients/${pat.id}/medical-history`, 'PATCH', { ...mh, elderCareLogs: list });
+        await refresh();
+        S.selectedPatient = patientBy(pat.id) || pat;
+        contentOnly();
+        toast('Parte de guardia eliminado.');
+        break;
+      }
       case 'toggle-appt-reception': {
         const a = (S.data?.appointments || []).find(x => x.id === id);
         if (!a) break;
@@ -14204,6 +14436,36 @@ document.addEventListener('submit', async e => {
         toast('Mediciones antropométricas guardadas.');
         return;
       }
+      case 'specialty-fertility': {
+        const mh = patientBy(form.dataset.id)?.medicalHistory || {};
+        await api('/api/patients/' + form.dataset.id + '/medical-history', 'PATCH', { ...mh, fertilityCycle: { ...b, updatedAt: new Date().toISOString() } });
+        await refresh();
+        S.selectedPatient = patientBy(form.dataset.id) || S.selectedPatient;
+        contentOnly();
+        toast('Ciclo y evaluación de fertilidad guardados.');
+        return;
+      }
+      case 'specialty-eldercare': {
+        const mh = patientBy(form.dataset.id)?.medicalHistory || {};
+        await api('/api/patients/' + form.dataset.id + '/medical-history', 'PATCH', { ...mh, elderCarePlan: { ...b, updatedAt: new Date().toISOString() } });
+        await refresh();
+        S.selectedPatient = patientBy(form.dataset.id) || S.selectedPatient;
+        contentOnly();
+        toast('Valoración geriátrica guardada.');
+        return;
+      }
+      case 'add-eldercare-log': {
+        const patId = form.dataset.id;
+        const mh = patientBy(patId)?.medicalHistory || {};
+        const logs = Array.isArray(mh.elderCareLogs) ? [...mh.elderCareLogs] : [];
+        logs.unshift({ ...b, createdAt: new Date().toISOString() });
+        await api(`/api/patients/${patId}/medical-history`, 'PATCH', { ...mh, elderCareLogs: logs });
+        await refresh();
+        S.selectedPatient = patientBy(patId) || S.selectedPatient;
+        contentOnly();
+        toast('Parte de guardia registrado.');
+        return;
+      }
       case 'specialty-integrative': {
         const mh = patientBy(form.dataset.id)?.medicalHistory || {};
         const prevIp = mh.integrativePlan || {};
@@ -14951,6 +15213,16 @@ document.addEventListener('input', e => {
       input.setSelectionRange(start, start);
     }
   }
+  if (e.target.dataset.input === 'branch-search') {
+    const value = e.target.value, start = e.target.selectionStart;
+    S.branchSearch = value;
+    contentOnly();
+    const input = $('#branch-search-input');
+    if (input) {
+      input.focus();
+      input.setSelectionRange(start, start);
+    }
+  }
   if (e.target.dataset.input === 'staff-search') {
     const value = e.target.value, start = e.target.selectionStart;
     S.staffSearch = value;
@@ -15096,6 +15368,7 @@ document.addEventListener('change', async e => {
     if (key === 'inv-log-action') { S.invLogAction = el.value; contentOnly(); }
     if (key === 'date') { if (el.value) S.date = el.value; contentOnly(); }
     if (key === 'doctor') { S.doctor = el.value; contentOnly(); }
+    if (key === 'select-branch') { S.selectedBranch = el.value || 'ALL'; contentOnly(); }
     if (key === 'agenda') { S.selectedAgenda = el.value; contentOnly(); }
     if (key === 'lead-status') {
       el.disabled = true;
