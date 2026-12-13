@@ -2653,7 +2653,13 @@ async function handle(req, res) {
   );
 
   if (!entry) fail(404, 'Página no encontrada.');
-  res.writeHead(200, { 'Content-Type': entry[1], 'Cache-Control': 'no-cache, must-revalidate' });
+  res.writeHead(200, {
+    'Content-Type': entry[1],
+    'Cache-Control': 'no-cache, must-revalidate',
+    'X-Frame-Options': 'DENY',
+    'X-Content-Type-Options': 'nosniff',
+    'Referrer-Policy': 'no-referrer'
+  });
   res.end(method === 'HEAD' ? '' : readFileSync(join(here, 'public', entry[0])));
 }
 

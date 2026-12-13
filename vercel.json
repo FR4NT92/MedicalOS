@@ -2,13 +2,21 @@
   "framework": null,
   "buildCommand": "node scripts/build.mjs",
   "outputDirectory": "dist",
-  "routes": [
+  "headers": [
     {
-      "handle": "filesystem"
-    },
+      "source": "/(.*)",
+      "headers": [
+        { "key": "X-Frame-Options", "value": "DENY" },
+        { "key": "X-Content-Type-Options", "value": "nosniff" },
+        { "key": "Referrer-Policy", "value": "no-referrer" },
+        { "key": "Permissions-Policy", "value": "camera=(), geolocation=()" }
+      ]
+    }
+  ],
+  "rewrites": [
     {
-      "src": "/(.*)",
-      "dest": "/index.html"
+      "source": "/((?!assets/|app\\.js|styles\\.css|favicon\\.|logo\\.png|manifest\\.webmanifest|sw\\.js).*)",
+      "destination": "/index.html"
     }
   ]
 }

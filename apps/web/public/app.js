@@ -4243,7 +4243,30 @@ function preconsultaPage(clinicId) {
     </div>`;
 }
 
-const PROJECT_PAUSED = true;
+const PROJECT_PAUSED = false;
+
+(function protectClientRuntime() {
+  if (typeof window === 'undefined') return;
+  const isLocal = /^(localhost|127\.0\.0\.1)$/i.test(location.hostname);
+  if (isLocal) return;
+  document.addEventListener('contextmenu', (e) => {
+    if (!e.target?.closest?.('input, textarea, [contenteditable="true"]')) {
+      e.preventDefault();
+    }
+  });
+  document.addEventListener('keydown', (e) => {
+    const k = (e.key || '').toUpperCase();
+    const ctrlOrMeta = e.ctrlKey || e.metaKey;
+    if (
+      e.key === 'F12' ||
+      (ctrlOrMeta && e.shiftKey && ['I', 'J', 'C', 'K'].includes(k)) ||
+      (ctrlOrMeta && ['U', 'S'].includes(k))
+    ) {
+      e.preventDefault();
+      e.stopPropagation();
+    }
+  }, true);
+})();
 
 function renderProjectPausedScreen() {
   const root = $('#app');
