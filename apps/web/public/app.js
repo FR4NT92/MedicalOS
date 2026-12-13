@@ -4244,6 +4244,8 @@ function preconsultaPage(clinicId) {
 }
 
 const PROJECT_PAUSED = false;
+const PAUSED_DOMAINS = new Set(['abundancemedical.vercel.app']);
+const isDomainPaused = () => PROJECT_PAUSED || (typeof location !== 'undefined' && PAUSED_DOMAINS.has(String(location.hostname || '').toLowerCase()));
 
 (function protectClientRuntime() {
   if (typeof window === 'undefined') return;
@@ -4289,7 +4291,7 @@ function renderProjectPausedScreen() {
 }
 
 function render() {
-  if (PROJECT_PAUSED) return renderProjectPausedScreen();
+  if (isDomainPaused()) return renderProjectPausedScreen();
   if (S.view === 'preconsulta' || location.pathname.startsWith('/preconsulta') || new URLSearchParams(location.search).get('preconsulta') === '1') {
     return preconsultaPage(S.portal?.clinicId);
   }
@@ -15752,7 +15754,7 @@ function startRealtimeSync() {
 }
 
 async function boot() {
-  if (PROJECT_PAUSED) {
+  if (isDomainPaused()) {
     S.session = null;
     try {
       localStorage.removeItem('clinic_session');
